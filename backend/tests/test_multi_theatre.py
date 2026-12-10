@@ -840,8 +840,11 @@ async def test_a_regrade_moves_stored_heights_onto_the_seeds_touchdown_zone(
         landing_finalize_listener=pipeline.finalize_landing,
         sample_buffer_s=600.0,
     )
+    flown_deg = 3.5
     text = make_acmi_text(
-        make_approach_samples(outcome="full_stop", pre_touchdown_descent_ms=1.2),
+        make_approach_samples(
+            outcome="full_stop", glideslope_deg=flown_deg, pre_touchdown_descent_ms=1.2
+        ),
         include_carrier=False,
     )
     try:
@@ -854,7 +857,10 @@ async def test_a_regrade_moves_stored_heights_onto_the_seeds_touchdown_zone(
         (landing,) = (await session.execute(select(Landing))).scalars().all()
     assert landing.metrics is not None
     before = landing.metrics["glidepath_threshold_crossing_height_m"]
-    assert before == pytest.approx(300.0 * math.tan(math.radians(3.0)) + 20.0, abs=2.0)
+    # Flown onto the aim point 300 m past the threshold, and read 20 m high
+    # from a field elevation 20 m below the strip.
+    expected = 300.0 * math.tan(math.radians(flown_deg)) + 20.0
+    assert before == pytest.approx(expected, abs=2.0)
 
     provider.runway = replace(field, tdz_elevation_m=20.0)
     payload = await pipeline.regrade(landing)
