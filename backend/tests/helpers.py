@@ -322,6 +322,7 @@ def make_runway_arrival_samples(
     glideslope_deg: float = 3.0,
     duration_before_s: float = 90.0,
     hz: int = 5,
+    with_agl: bool = False,
 ) -> list[TrackSample]:
     """A landing on a runway as a recording WITHOUT AGL or OnGround has it.
 
@@ -331,7 +332,9 @@ def make_runway_arrival_samples(
     ``on_ground_height_m`` above it once down. Touchdown is at ``t == 0``,
     ``touchdown_along_m`` past the threshold, after a straight
     ``glideslope_deg`` final. ``full_stop`` brakes to a stop on the strip;
-    ``touch_and_go`` rolls 6 s and climbs out.
+    ``touch_and_go`` rolls 6 s and climbs out. ``with_agl`` adds the AGL a
+    DCS2ACMI 1.9.5 recording carries: the reference point's height above the
+    true ground, i.e. ``on_ground_height_m`` while rolling.
     """
     from app.detection.geometry import offset_position
 
@@ -348,6 +351,7 @@ def make_runway_arrival_samples(
                 latitude=lat,
                 longitude=lon,
                 altitude=altitude,
+                agl=altitude - ground_at(along) if with_agl else None,
                 speed=speed,
                 heading=heading_deg,
             )
