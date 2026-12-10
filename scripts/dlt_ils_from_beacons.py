@@ -53,6 +53,12 @@ def update_seed(seed_path: Path, beacons_path: Path) -> tuple[int, int, list[str
     lines = [
         f"  {m.runway.airbase} {m.runway.name}: ILS {m.beacon.callsign or '?'} "
         f"-> {m.intercept_m:.0f} m past threshold ({m.lateral_m:+.0f} m abeam)"
+        + (
+            f", ground {m.beacon.ground_elevation_m:.2f} m "
+            f"({m.beacon.ground_elevation_m - m.runway.elevation_m:+.2f} vs field)"
+            if m.beacon.ground_elevation_m is not None
+            else ""
+        )
         for m in matches
     ]
     lines.extend(

@@ -49,6 +49,12 @@ class Runway:
     #: ``None`` when the direction has no ILS in DCS; the grader then anchors
     #: the reference at :data:`DEFAULT_AIMING_POINT_M`.
     glidepath_intercept_m: float | None = None
+    #: Height (MSL) of the runway at ``glidepath_intercept_m``: the ground the
+    #: ILS glideslope antenna stands on (scripts/dlt_ils_from_beacons.py).
+    #: ``elevation_m`` is one value per airfield, and some DCS runways slope
+    #: (Incirlik 21 m end to end, Nellis 2.5 m), so this is the only height the
+    #: seed has for a particular end. ``None`` without an ILS.
+    tdz_elevation_m: float | None = None
 
     def aiming_point(self, aiming_point_m: float = DEFAULT_AIMING_POINT_M) -> tuple[float, float]:
         """Lat/lon of the aiming point, ``aiming_point_m`` past the threshold."""
@@ -87,11 +93,14 @@ class Runway:
         }
         if self.glidepath_intercept_m is not None:
             data["glidepath_intercept_m"] = round(self.glidepath_intercept_m, 1)
+        if self.tdz_elevation_m is not None:
+            data["tdz_elevation_m"] = round(self.tdz_elevation_m, 2)
         return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Runway:
         intercept = data.get("glidepath_intercept_m")
+        tdz = data.get("tdz_elevation_m")
         return cls(
             airbase=data["airbase"],
             name=data["name"],
@@ -102,6 +111,7 @@ class Runway:
             length_m=float(data["length_m"]),
             width_m=float(data["width_m"]),
             glidepath_intercept_m=float(intercept) if intercept is not None else None,
+            tdz_elevation_m=float(tdz) if tdz is not None else None,
         )
 
 

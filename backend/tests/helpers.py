@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import asyncio
 import os
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import NotRequired, TypedDict, Unpack
@@ -301,6 +301,84 @@ def make_deck_approach_samples(
 def resolve_nimitz_deck_altitude(_: CarrierState) -> float:
     """Return the deck altitude for the synthetic Nimitz carrier."""
     return NIMITZ_DECK_ALTITUDE_M
+
+
+#: Height of an F-16's reference point above the ground it stands on: the AGL
+#: Tacview reports for one parked or taxiing (median of 6,050 samples on real
+#: recordings; fighters measured 1.2-2.4 m, tankers and bombers ~3.7 m).
+F16_ON_GROUND_HEIGHT_M = 1.82
+
+
+def make_runway_arrival_samples(
+    threshold_lat: float,
+    threshold_lon: float,
+    heading_deg: float,
+    *,
+    ground_at: Callable[[float], float],
+    outcome: str = "full_stop",
+    touchdown_along_m: float = 350.0,
+    on_ground_height_m: float = F16_ON_GROUND_HEIGHT_M,
+    approach_speed_ms: float = 72.0,
+    glideslope_deg: float = 3.0,
+    duration_before_s: float = 90.0,
+    hz: int = 5,
+) -> list[TrackSample]:
+    """A landing on a runway as a recording WITHOUT AGL or OnGround has it.
+
+    Position and altitude only, like DCS2ACMI 1.9.1 wrote them. ``ground_at``
+    is the true height of the strip ``x`` metres past the threshold -- not
+    necessarily what a seed says -- and the aircraft stands
+    ``on_ground_height_m`` above it once down. Touchdown is at ``t == 0``,
+    ``touchdown_along_m`` past the threshold, after a straight
+    ``glideslope_deg`` final. ``full_stop`` brakes to a stop on the strip;
+    ``touch_and_go`` rolls 6 s and climbs out.
+    """
+    from app.detection.geometry import offset_position
+
+    tan_slope = math.tan(math.radians(glideslope_deg))
+    touchdown_height = ground_at(touchdown_along_m) + on_ground_height_m
+    dt = 1.0 / hz
+    samples: list[TrackSample] = []
+
+    def add(t: float, along: float, altitude: float, speed: float) -> None:
+        lat, lon = offset_position(threshold_lat, threshold_lon, heading_deg, along, 0.0)
+        samples.append(
+            TrackSample(
+                time=round(t, 3),
+                latitude=lat,
+                longitude=lon,
+                altitude=altitude,
+                speed=speed,
+                heading=heading_deg,
+            )
+        )
+
+    steps_before = int(duration_before_s * hz)
+    for i in range(-steps_before, 0):
+        t = i * dt
+        to_go = -t * approach_speed_ms
+        add(t, touchdown_along_m - to_go, touchdown_height + to_go * tan_slope, approach_speed_ms)
+
+    along, speed, t = touchdown_along_m, approach_speed_ms, 0.0
+    if outcome == "full_stop":
+        while t <= 60.0:
+            add(t, along, ground_at(along) + on_ground_height_m, speed)
+            speed = max(0.0, speed - 2.5 * dt)
+            along += speed * dt
+            t += dt
+    elif outcome == "touch_and_go":
+        while t <= 6.0:
+            add(t, along, ground_at(along) + on_ground_height_m, speed)
+            along += speed * dt
+            t += dt
+        climb_from = samples[-1].altitude or 0.0
+        while t <= 46.0:
+            along += speed * dt
+            add(t, along, climb_from + 5.0 * (t - 6.0), speed)
+            t += dt
+    else:
+        raise ValueError(outcome)
+    return samples
 
 
 def make_acmi_text(

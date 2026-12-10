@@ -16,8 +16,8 @@ The samples are rebuilt the way live ingest builds them -- ground speed from
 :func:`app.ingest.ground_speed_from_history`, position jumps dropped by
 :func:`app.ingest.reject_impossible_position`, every carrier of the flight as
 :class:`CarrierState` fills it, the ground reference from the nearest ship or
-static -- so a row that is already current re-cuts to the same result
-(``tests/test_rebuild.py``).
+static and, failing that, the runway seeds -- so a row that is already current
+re-cuts to the same result (``tests/test_rebuild.py``).
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from app.detection.detector import (
     CarrierState,
     DetectionConfig,
     LandingEvent,
+    RunwaySurfaceResolver,
     TrackSample,
     analyze_track,
 )
@@ -311,12 +312,15 @@ async def redetect(
     touchdown_time: float,
     detection: DetectionConfig,
     deck_altitude_for: Callable[[CarrierState], float | None] | None,
+    *,
+    runway_surface_for: RunwaySurfaceResolver | None = None,
 ) -> Redetection:
     """Run today's detector on the raw track around ``touchdown_time``.
 
     One routine for the rebuild of a stored row and for the rescan that
     looks for rows that were never stored, so a landing the rescan adds
-    rebuilds to itself.
+    rebuilds to itself. ``runway_surface_for`` is the same last-resort ground
+    live ingest falls back to (see :class:`app.detection.detector.RunwaySurface`).
     """
     start, end = rebuild_window(touchdown_time, detection)
     samples = await load_track_samples(session, object_row_id, start, end)
@@ -344,6 +348,7 @@ async def redetect(
             carriers,
             config=detection,
             deck_altitude_for=deck_altitude_for,
+            runway_surface_for=runway_surface_for,
         ),
         touchdown_time,
     )

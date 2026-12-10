@@ -14,9 +14,11 @@ from logging import getLogger
 from pathlib import Path
 from typing import Any
 
+from app.detection.detector import RunwaySurface
 from app.detection.geometry import haversine_m
 from app.runways.dcssb import DcssbClient
 from app.runways.models import Runway, best_runway_match, match_runway
+from app.runways.surface import RunwaySurfaceIndex
 
 logger = getLogger(__name__)
 
@@ -63,10 +65,36 @@ class RunwayProvider:
         #: answer only changes when a server loads another mission -- which
         #: also invalidates it, hence the theatre it was fetched for.
         self._airbases: dict[str, tuple[str, list[dict[str, Any]]]] = {}
+        #: Bumped whenever ``_memory`` gains or replaces a theatre, so the
+        #: surface index below knows when it is stale.
+        self._memory_version = 0
+        #: ``(_memory_version it was built at, index)``; see :meth:`surface_at`.
+        self._surface_index: tuple[int, RunwaySurfaceIndex] | None = None
 
     @property
     def enabled(self) -> bool:
         return self._client is not None
+
+    def _remember(self, theatre: str, runways: list[Runway]) -> None:
+        self._memory[theatre] = runways
+        self._memory_version += 1
+
+    def surface_at(self, latitude: float, longitude: float) -> RunwaySurface | None:
+        """The runway surface under/near a position, from every known theatre.
+
+        Detection asks this for every aircraft update of a recording without
+        AGL, so it never touches the disk once warm: :meth:`_cached_theatres`
+        re-reads every seed and cache file on each call, which is fine once
+        per landing (:meth:`resolve`) but not per sample. The index is rebuilt
+        only after a sweep or a newly read file has changed ``_memory``.
+        """
+        held = self._surface_index
+        if held is None or held[0] != self._memory_version:
+            self._cached_theatres()  # fills _memory from every directory
+            pools = list(self._memory.values())
+            held = (self._memory_version, RunwaySurfaceIndex(r for pool in pools for r in pool))
+            self._surface_index = held
+        return held[1].surface_at(latitude, longitude)
 
     def _cache_path(self, theatre: str) -> Path:
         safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in theatre)
@@ -154,11 +182,11 @@ class RunwayProvider:
             cached = self._load_cache(key)
             if cached is not None:
                 logger.info("runways: %d from cache (%s)", len(cached), key)
-                self._memory[key] = cached
+                self._remember(key, cached)
                 return cached
 
             if self._client is None:
-                self._memory[key] = []
+                self._remember(key, [])
                 return []
 
             server = await self._server_for(key)
@@ -176,7 +204,7 @@ class RunwayProvider:
                 return []
             logger.info("runways: %d from DCS (%s)", len(runways), key)
             self._store_cache(key, runways)
-            self._memory[key] = runways
+            self._remember(key, runways)
             return runways
 
     async def sweep(self, theatre: str | None = None) -> dict[str, Any]:
@@ -226,7 +254,7 @@ class RunwayProvider:
             if not runways:
                 return {"theatre": key, "swept": False, "reason": "no runways returned"}
             self._store_cache(key, runways)
-            self._memory[key] = runways
+            self._remember(key, runways)
             logger.info("runways: %d swept on demand (%s)", len(runways), key)
             return {
                 "theatre": key,
@@ -435,7 +463,7 @@ class RunwayProvider:
                     missing_from / path.name, path,
                 )
             runways = [Runway.from_dict(r) for r in data.get("runways", [])]
-            self._memory[theatre] = runways
+            self._remember(theatre, runways)
             pools.append(runways)
         return pools
 

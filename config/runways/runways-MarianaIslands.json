@@ -32,7 +32,8 @@
    "heading_deg": 67.64,
    "length_m": 2373.8,
    "width_m": 60.0,
-   "glidepath_intercept_m": 198.5
+   "glidepath_intercept_m": 198.5,
+   "tdz_elevation_m": 65.0
   },
   {
    "airbase": "Saipan Intl",
@@ -93,7 +94,8 @@
    "heading_deg": 64.82,
    "length_m": 2851.5,
    "width_m": 60.0,
-   "glidepath_intercept_m": 196.3
+   "glidepath_intercept_m": 196.3,
+   "tdz_elevation_m": 77.79
   },
   {
    "airbase": "Antonio B. Won Pat Intl",
@@ -114,7 +116,8 @@
    "heading_deg": 64.79,
    "length_m": 2851.5,
    "width_m": 60.0,
-   "glidepath_intercept_m": 382.2
+   "glidepath_intercept_m": 382.2,
+   "tdz_elevation_m": 77.79
   },
   {
    "airbase": "Antonio B. Won Pat Intl",
@@ -135,7 +138,8 @@
    "heading_deg": 65.75,
    "length_m": 3195.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 231.7
+   "glidepath_intercept_m": 231.7,
+   "tdz_elevation_m": 164.74
   },
   {
    "airbase": "Andersen AFB",
@@ -146,7 +150,8 @@
    "heading_deg": 245.75,
    "length_m": 3195.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 119.6
+   "glidepath_intercept_m": 119.6,
+   "tdz_elevation_m": 175.45
   },
   {
    "airbase": "Andersen AFB",
@@ -157,7 +162,8 @@
    "heading_deg": 65.75,
    "length_m": 3195.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 280.2
+   "glidepath_intercept_m": 280.2,
+   "tdz_elevation_m": 162.27
   },
   {
    "airbase": "Andersen AFB",
@@ -168,7 +174,8 @@
    "heading_deg": 245.75,
    "length_m": 3195.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 332.2
+   "glidepath_intercept_m": 332.2,
+   "tdz_elevation_m": 174.11
   },
   {
    "airbase": "Pagan Airstrip",

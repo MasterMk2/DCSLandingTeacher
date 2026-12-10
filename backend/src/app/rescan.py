@@ -33,7 +33,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.detection.classify import ObjectClass, classify_object_type
-from app.detection.detector import CarrierState, DetectionConfig, LandingEvent, TrackSample
+from app.detection.detector import (
+    CarrierState,
+    DetectionConfig,
+    LandingEvent,
+    RunwaySurface,
+    RunwaySurfaceResolver,
+    TrackSample,
+)
 from app.ingest import LandingContext, deck_altitude_under, gate_wow, nearest_ground_reference
 from app.models.entities import DcsObject, Flight, Landing, Track
 from app.rebuild import (
@@ -122,12 +129,14 @@ def find_contacts(
     statics: list[_StaticHistory],
     config: DetectionConfig,
     deck_altitude_for: Callable[[CarrierState], float | None] | None,
+    runway_surface_for: RunwaySurfaceResolver | None = None,
 ) -> list[float]:
     """Times at which live ingest's gate would have seen a fresh ground contact.
 
     The gate's own question asked the gate's own way, sample by sample, with
     the ships and statics where live ingest would have had them at that
-    instant. Pure CPU; the caller runs it off the event loop.
+    instant, and the runway seeds where it would have fallen back to them.
+    Pure CPU; the caller runs it off the event loop.
     """
     decks: dict[str, float | None] = {}
 
@@ -161,7 +170,16 @@ def find_contacts(
                 (p for p in positions if p is not None),
             )
 
-        wow = gate_wow(sample, deck, ground_reference, config)
+        def runway_surface(sample: TrackSample = sample) -> RunwaySurface | None:
+            if (
+                runway_surface_for is None
+                or sample.latitude is None
+                or sample.longitude is None
+            ):
+                return None
+            return runway_surface_for(sample.latitude, sample.longitude)
+
+        wow = gate_wow(sample, deck, ground_reference, config, runway_surface)
         if wow_before is not True and wow is True:
             contacts.append(sample.time)
         wow_before = wow
@@ -220,6 +238,9 @@ async def rescan_flight(
     started = time.monotonic()
     detection: DetectionConfig = pipeline._config.to_detection_config()  # noqa: SLF001
     deck_altitude_for = pipeline.deck_altitude_for
+    runway_surface_for: RunwaySurfaceResolver | None = getattr(
+        pipeline, "runway_surface_at", None
+    )
     async with session_factory() as session:
         flight = await session.get(Flight, flight_id)
         if flight is None:
@@ -269,7 +290,13 @@ async def rescan_flight(
         report.aircraft_scanned += 1
         report.samples_scanned += len(samples)
         contacts = await asyncio.to_thread(
-            find_contacts, samples, carriers, statics, detection, deck_altitude_for
+            find_contacts,
+            samples,
+            carriers,
+            statics,
+            detection,
+            deck_altitude_for,
+            runway_surface_for,
         )
         del samples
         report.contacts += len(contacts)
@@ -284,7 +311,13 @@ async def rescan_flight(
             ):
                 continue  # a bounce or roll-out flicker of one already found
             event, ship_ids = await _redetect_landing(
-                session_factory, aircraft.id, flight_id, contact, detection, deck_altitude_for
+                session_factory,
+                aircraft.id,
+                flight_id,
+                contact,
+                detection,
+                deck_altitude_for,
+                runway_surface_for,
             )
             if event is None:
                 continue
@@ -356,6 +389,7 @@ async def _redetect_landing(
     contact_time: float,
     detection: DetectionConfig,
     deck_altitude_for: Callable[[CarrierState], float | None] | None,
+    runway_surface_for: RunwaySurfaceResolver | None = None,
 ) -> tuple[LandingEvent | None, dict[str, int]]:
     """The landing at ``contact_time``, cut the way a rebuild of it would be.
 
@@ -366,7 +400,13 @@ async def _redetect_landing(
     """
     async with session_factory() as session:
         first = await redetect(
-            session, object_row_id, flight_id, contact_time, detection, deck_altitude_for
+            session,
+            object_row_id,
+            flight_id,
+            contact_time,
+            detection,
+            deck_altitude_for,
+            runway_surface_for=runway_surface_for,
         )
         if first.event is None:
             return None, {}
@@ -377,6 +417,7 @@ async def _redetect_landing(
             first.event.touchdown.time,
             detection,
             deck_altitude_for,
+            runway_surface_for=runway_surface_for,
         )
     chosen = final if final.event is not None else first
     return chosen.event, {acmi: row_id for acmi, (row_id, _) in chosen.ships.items()}
