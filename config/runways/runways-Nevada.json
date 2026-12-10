@@ -312,7 +312,8 @@
    "heading_deg": 146.05,
    "length_m": 1861.0,
    "width_m": 60.0,
-   "glidepath_intercept_m": 479.1
+   "glidepath_intercept_m": 479.1,
+   "tdz_elevation_m": 952.94
   },
   {
    "airbase": "Creech",
@@ -333,7 +334,8 @@
    "heading_deg": 337.25,
    "length_m": 3360.5,
    "width_m": 60.0,
-   "glidepath_intercept_m": 158.1
+   "glidepath_intercept_m": 158.1,
+   "tdz_elevation_m": 1369.16
   },
   {
    "airbase": "Groom Lake",
@@ -364,7 +366,8 @@
    "heading_deg": 269.96,
    "length_m": 3156.0,
    "width_m": 60.0,
-   "glidepath_intercept_m": 239.2
+   "glidepath_intercept_m": 239.2,
+   "tdz_elevation_m": 634.17
   },
   {
    "airbase": "McCarran International",
@@ -385,7 +388,8 @@
    "heading_deg": 269.97,
    "length_m": 3156.0,
    "width_m": 60.0,
-   "glidepath_intercept_m": 326.7
+   "glidepath_intercept_m": 326.7,
+   "tdz_elevation_m": 631.5
   },
   {
    "airbase": "Nellis",
@@ -406,7 +410,8 @@
    "heading_deg": 221.16,
    "length_m": 2877.3,
    "width_m": 60.0,
-   "glidepath_intercept_m": 254.6
+   "glidepath_intercept_m": 254.6,
+   "tdz_elevation_m": 563.6
   },
   {
    "airbase": "Nellis",
@@ -477,7 +482,8 @@
    "heading_deg": 134.5,
    "length_m": 1362.7,
    "width_m": 20.0,
-   "glidepath_intercept_m": 356.6
+   "glidepath_intercept_m": 356.6,
+   "tdz_elevation_m": 679.28
   },
   {
    "airbase": "North Las Vegas",
@@ -518,7 +524,8 @@
    "heading_deg": 337.28,
    "length_m": 3551.5,
    "width_m": 60.0,
-   "glidepath_intercept_m": 107.3
+   "glidepath_intercept_m": 107.3,
+   "tdz_elevation_m": 1686.81
   },
   {
    "airbase": "Tonopah Test Range",
@@ -529,7 +536,8 @@
    "heading_deg": 157.28,
    "length_m": 3551.5,
    "width_m": 60.0,
-   "glidepath_intercept_m": 160.7
+   "glidepath_intercept_m": 160.7,
+   "tdz_elevation_m": 1686.68
   }
  ]
 }

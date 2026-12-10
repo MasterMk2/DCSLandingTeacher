@@ -60,9 +60,12 @@ from app.detection.detector import (
     DetectionConfig,
     LandingEvent,
     RollingTrackBuffer,
+    RunwaySurface,
+    RunwaySurfaceResolver,
     TrackSample,
     analyze_track,
     is_on_deck,
+    runway_wow,
 )
 from app.detection.geometry import haversine_m
 from app.models.entities import DcsObject, Flight, Track
@@ -309,17 +312,24 @@ def gate_wow(
     deck_altitude: float | None,
     ground_reference: Callable[[], float | None],
     config: DetectionConfig,
+    runway_surface: Callable[[], RunwaySurface | None] | None = None,
 ) -> bool | None:
     """The detection gate's weight-on-wheels estimate for one sample.
 
     Over a ship the surface is the deck and Tacview's (sea-referenced) AGL is
     not trusted. The nearest ship/static is only consulted when the sample
-    itself carries neither AGL nor OnGround, hence the callable.
+    itself carries neither AGL nor OnGround, hence the callable; the runway
+    seeds only when that finds nothing either -- the order
+    :func:`app.detection.detector.analyze_track` uses, so the gate admits
+    exactly the contacts the full pass can see.
     """
     if deck_altitude is not None:
         return is_on_deck(sample, deck_altitude, config, trust_sample_agl=False)
     if sample.on_ground is None and sample.agl is None:
-        return is_on_deck(sample, ground_reference(), config, trust_sample_agl=True)
+        ground = ground_reference()
+        if ground is None and runway_surface is not None:
+            return runway_wow(sample, runway_surface(), config)
+        return is_on_deck(sample, ground, config, trust_sample_agl=True)
     return is_on_deck(sample, None, config, trust_sample_agl=True)
 
 
@@ -391,6 +401,7 @@ class TrackIngestor:
         detection_config: DetectionConfig | None = None,
         deck_altitude_for: DeckAltitudeResolver | None = None,
         keep_all_tracks: bool = False,
+        runway_surface_for: RunwaySurfaceResolver | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._max_batch_size = max(1, max_batch_size)
@@ -428,6 +439,10 @@ class TrackIngestor:
         #: 接地は検出されない --- 甲板がどれだけ高いか知らずに「甲板の上に
         #: いる」とは言えないので、推測するより検出しない方を選ぶ。
         self._deck_altitude_for = deck_altitude_for
+        #: AGL も OnGround も無く、近くに艦も静的オブジェクトも無い録画で
+        #: 最後に頼る地面 (滑走路シードの舗装面の高さ)。無ければ従来どおり、
+        #: そういう録画の着陸は検出されない。
+        self._runway_surface_for = runway_surface_for
         self._aircraft_buffers: dict[str, RollingTrackBuffer] = {}
         self._carrier_states: dict[str, CarrierState] = {}
         #: static object id -> (lat, lon, altitude)
@@ -1138,6 +1153,15 @@ class TrackIngestor:
             ),
         )
 
+    def _runway_surface_at(self, sample: TrackSample) -> RunwaySurface | None:
+        if (
+            self._runway_surface_for is None
+            or sample.latitude is None
+            or sample.longitude is None
+        ):
+            return None
+        return self._runway_surface_for(sample.latitude, sample.longitude)
+
     async def _maybe_detect_landing(
         self, obj_id: str, *, force_final: bool = False
     ) -> None:
@@ -1174,6 +1198,7 @@ class TrackIngestor:
             self._gate_deck_altitude(last),
             lambda: self._ground_altitude_for(last.latitude, last.longitude),
             self._detection_config,
+            lambda: self._runway_surface_at(last),
         )
         wow_before = self._last_wow.get(obj_id)
         self._last_wow[obj_id] = wow_now
@@ -1198,6 +1223,7 @@ class TrackIngestor:
             config=self._detection_config,
             current_time=None if force_final else last.time,
             deck_altitude_for=self._deck_altitude_for,
+            runway_surface_for=self._runway_surface_for,
         )
         if not events:
             self._settle_provisional_state(obj_id)

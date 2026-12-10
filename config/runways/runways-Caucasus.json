@@ -132,7 +132,8 @@
    "heading_deg": 66.7,
    "length_m": 2935.9,
    "width_m": 60.0,
-   "glidepath_intercept_m": 264.0
+   "glidepath_intercept_m": 264.0,
+   "tdz_elevation_m": 30.01
   },
   {
    "airbase": "Sochi",
@@ -223,7 +224,8 @@
    "heading_deg": 100.86,
    "length_m": 2192.0,
    "width_m": 60.0,
-   "glidepath_intercept_m": 202.3
+   "glidepath_intercept_m": 202.3,
+   "tdz_elevation_m": 12.79
   },
   {
    "airbase": "KOBULETI",
@@ -244,7 +246,8 @@
    "heading_deg": 75.93,
    "length_m": 2238.2,
    "width_m": 60.0,
-   "glidepath_intercept_m": 237.9
+   "glidepath_intercept_m": 237.9,
+   "tdz_elevation_m": 18.01
   },
   {
    "airbase": "KUTAISI",
@@ -265,7 +268,8 @@
    "heading_deg": 80.36,
    "length_m": 2395.8,
    "width_m": 60.0,
-   "glidepath_intercept_m": 256.7
+   "glidepath_intercept_m": 256.7,
+   "tdz_elevation_m": 45.01
   },
   {
    "airbase": "MinVody",
@@ -276,7 +280,8 @@
    "heading_deg": 302.47,
    "length_m": 3719.3,
    "width_m": 60.0,
-   "glidepath_intercept_m": 150.5
+   "glidepath_intercept_m": 150.5,
+   "tdz_elevation_m": 319.95
   },
   {
    "airbase": "MinVody",
@@ -287,7 +292,8 @@
    "heading_deg": 122.47,
    "length_m": 3719.3,
    "width_m": 60.0,
-   "glidepath_intercept_m": 146.1
+   "glidepath_intercept_m": 146.1,
+   "tdz_elevation_m": 320.01
   },
   {
    "airbase": "Nalchick",
@@ -308,7 +314,8 @@
    "heading_deg": 242.79,
    "length_m": 2026.8,
    "width_m": 60.0,
-   "glidepath_intercept_m": 167.5
+   "glidepath_intercept_m": 167.5,
+   "tdz_elevation_m": 430.01
   },
   {
    "airbase": "Mozdok",
@@ -349,7 +356,8 @@
    "heading_deg": 316.09,
    "length_m": 2315.6,
    "width_m": 60.0,
-   "glidepath_intercept_m": 206.0
+   "glidepath_intercept_m": 206.0,
+   "tdz_elevation_m": 479.69
   },
   {
    "airbase": "TbilisiMilitary",
@@ -380,7 +388,8 @@
    "heading_deg": 143.63,
    "length_m": 2361.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 251.8
+   "glidepath_intercept_m": 251.8,
+   "tdz_elevation_m": 464.6
   },
   {
    "airbase": "Vaziani",
@@ -391,7 +400,8 @@
    "heading_deg": 323.63,
    "length_m": 2361.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 259.5
+   "glidepath_intercept_m": 259.5,
+   "tdz_elevation_m": 464.5
   },
   {
    "airbase": "Beslan",
@@ -402,7 +412,8 @@
    "heading_deg": 101.59,
    "length_m": 2805.9,
    "width_m": 60.0,
-   "glidepath_intercept_m": 209.4
+   "glidepath_intercept_m": 209.4,
+   "tdz_elevation_m": 524.83
   },
   {
    "airbase": "Beslan",
@@ -433,7 +444,8 @@
    "heading_deg": 131.4,
    "length_m": 2056.3,
    "width_m": 60.0,
-   "glidepath_intercept_m": 154.7
+   "glidepath_intercept_m": 154.7,
+   "tdz_elevation_m": 10.04
   }
  ]
 }

@@ -153,3 +153,29 @@ def test_apply_intercepts_writes_matches_and_clears_stale_values() -> None:
         206.0, abs=1.0
     )
     assert "glidepath_intercept_m" not in by_name["31"].as_dict()
+
+
+def test_the_antenna_ground_height_becomes_the_ends_elevation() -> None:
+    """``position``'s y is the ground the antenna stands on; ``positionGeo``
+    (which also opens with "position") must not be mistaken for it."""
+    (beacon,) = parse_glideslope_beacons(BEACONS_LUA)
+    assert beacon.ground_elevation_m == pytest.approx(10.044037)
+
+    runways = _strip("Test", 41.6, 41.6, 125.6)
+    sloped_end = Runway(
+        runways[1].airbase, runways[1].name, runways[1].threshold_lat,
+        runways[1].threshold_lon, 10.0, runways[1].heading_deg, 2400.0, 60.0,
+        glidepath_intercept_m=300.0, tdz_elevation_m=99.0,
+    )
+    antenna = _antenna(runways[0], 206.0, 118.0)
+    antenna = GlideslopeBeacon(
+        antenna.callsign, antenna.latitude, antenna.longitude,
+        antenna.landing_heading_deg, ground_elevation_m=12.5,
+    )
+    matches, _ = match_glideslopes([runways[0], sloped_end], [antenna])
+    by_name = {r.name: r for r in apply_intercepts([runways[0], sloped_end], matches)}
+    assert by_name["13"].tdz_elevation_m == pytest.approx(12.5)
+    # An end that lost its ILS loses its height with it.
+    assert by_name["31"].tdz_elevation_m is None
+    assert Runway.from_dict(by_name["13"].as_dict()).tdz_elevation_m == pytest.approx(12.5)
+    assert "tdz_elevation_m" not in by_name["31"].as_dict()
