@@ -101,9 +101,10 @@ class DetectionConfig:
     #: ``wow_agl_threshold_m`` exactly as before.
     on_ground_agl_by_airframe: tuple[AirframeGroundHeight, ...] = ()
     #: Room above a listed airframe's resting height before it counts as
-    #: airborne: the roll-out runs up to ~0.5 m above the rest height and the
-    #: rest height itself moves ~0.3 m between airfields and loads (B-1B
-    #: 3.43-3.72 m). A fighter has 0.7-1.4 m under the 3 m threshold.
+    #: airborne: the roll-out runs up to ~0.7 m above the rest height and the
+    #: rest height itself differs ~0.3 m between before take-off and after
+    #: landing (B-1B 3.43-3.46 m / 3.72 m; the cause was not measured). A
+    #: fighter has 0.7-1.4 m under the 3 m threshold.
     wow_agl_margin_m: float = 1.0
     #: The resting height of the aircraft this copy was made for
     #: (:meth:`for_airframe`); ``None`` for an unlisted or unknown airframe.
