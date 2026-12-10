@@ -230,8 +230,9 @@ class RunwaySurface:
     static object nearby (DCS2ACMI 1.9.1 wrote no AGL at all), the only
     height reference left is the runway geometry the grader already uses.
     Measured against Tacview's AGL on real recordings, DCS flattens the paved
-    strip to the seed's height (to 0.3 m at nine airfields, including 15 m
-    past the edges and 60 m past the ends), but not the ground around it --
+    strip to the seed's height (median within 0.3 m at nine airfields,
+    including 15 m past the edges and 60 m past the ends), but not the ground
+    around it --
     and not every strip is level, which is what ``tdz_elevation_m`` in the
     seed is for. Built by :mod:`app.runways.surface`.
     """
@@ -811,11 +812,25 @@ def analyze_track(
     # the contact. This is precisely what produced the five bogus carrier
     # "landings" in production. Being below the landing surface is the one
     # unambiguous disqualifier, so it is tracked separately.
+    #
+    # A runway seed that stands ABOVE the strip (a sloped strip whose low end
+    # has no ILS height) puts its band in the air the same way, and the same
+    # disqualifier applies: a jet that "touched" the seed's surface and then
+    # sank below it was flying through it. The landing is then missed rather
+    # than recorded seconds early and metres up.
     below_deck = [
-        on_deck
-        and (agl := compute_agl(s, surface, config, trust_sample_agl=False)) is not None
-        and agl < -config.wow_agl_threshold_m
-        for s, (surface, on_deck) in zip(samples, surfaces)
+        (
+            on_deck
+            and (agl := compute_agl(s, surface, config, trust_sample_agl=False)) is not None
+            and agl < -config.wow_agl_threshold_m
+        )
+        or (
+            strip is not None
+            and strip.on_strip
+            and height is not None
+            and height < -config.wow_agl_threshold_m
+        )
+        for s, (surface, on_deck), strip, height in zip(samples, surfaces, strips, heights)
     ]
     # Where the runway seed was the reference, its strip height is the ground
     # the touchdown is recorded on.

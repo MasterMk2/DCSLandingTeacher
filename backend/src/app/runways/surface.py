@@ -7,9 +7,10 @@ has no ship or static object near the field has nothing else to tell an
 aircraft rolling down a runway from one flying over it.
 
 A seed holds one ``elevation_m`` per airfield. Measured against Tacview's AGL
-on real recordings, DCS levels the paved strip to exactly that height at most
-fields (to 0.3 m at nine of ten, and still 15 m past the edges and 60 m past
-the ends). The tenth, Incirlik, rises 21 m from end to end, and Nellis 2.5 m;
+on real recordings, DCS levels the paved strip to that height at most fields
+(median within 0.3 m at nine of ten, single samples up to 1.3 m; the same 15 m
+past the edges and 60 m past the ends). The tenth, Incirlik, rises 21 m from
+end to end, and Nellis 2.5 m;
 those come out right only through ``tdz_elevation_m``, the height of an end
 with an ILS (``scripts/dlt_ils_from_beacons.py``). The strip is modelled as a
 straight line between its two ends: each end's ILS height at the glidepath

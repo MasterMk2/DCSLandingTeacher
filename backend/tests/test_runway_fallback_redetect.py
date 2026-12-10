@@ -70,7 +70,7 @@ def _nellis_21l_lines() -> list[str]:
     lines = [
         "FileType=text/acmi/tacview",
         "FileVersion=2.2",
-        "0,ReferenceTime=2022-11-01T15:04:58Z,RecordingTime=2023-05-13T12:53:29Z,DataSource=Test",
+        "0,ReferenceTime=2024-01-01T00:00:00Z,RecordingTime=2024-01-01T09:00:00Z,DataSource=Test",
     ]
     for index, sample in enumerate(samples):
         lines.append(f"#{1000.0 + sample.time:.2f}")

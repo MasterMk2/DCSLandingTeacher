@@ -25,8 +25,9 @@ which is written as ``tdz_elevation_m``: the height of that end of the runway.
 A seed has one elevation per airfield, and DCS's runways are not all flat --
 measured against Tacview's AGL on real recordings, Incirlik's strip rises 21 m
 from end to end and Nellis's 2.5 m. Where an AGL track was available the
-antenna's ground height agreed with the strip surface at its along-track
-position to 0.2 m (Incirlik 05 and 23, Kutaisi, Kobuleti, Al Dhafra, Shiraz).
+antenna's ground height agreed with the median strip surface at its
+along-track position to 0.2 m (Incirlik 05 and 23, Kutaisi, Kobuleti, Al
+Dhafra, Shiraz); Senaki's stands 0.45 m below its strip.
 """
 
 from __future__ import annotations

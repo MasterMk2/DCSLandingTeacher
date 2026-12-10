@@ -150,6 +150,19 @@ def test_rolling_down_a_slope_the_seed_misses_is_not_a_landing() -> None:
     assert analyze_track(samples, None, runway_surface_for=resolver) == []
 
 
+def test_a_seed_above_the_strip_misses_the_landing_rather_than_inventing_one() -> None:
+    """The opposite error: the strip 10 m BELOW what the seed says (bundled
+    ILS heights put some ends 4-30 m under the field elevation). On the way
+    down the jet crosses the seed's +-3 m band in the air, ~10 m up. That
+    crossing must not become a touchdown: the jet then sinks below the band,
+    which is the same "went through the surface" a deck contact is dropped
+    for. A landing nobody can place is not recorded."""
+    samples = make_runway_arrival_samples(
+        LAT, LON, HEADING, ground_at=lambda _x: FIELD - 10.0, outcome="full_stop"
+    )
+    assert analyze_track(samples, None, runway_surface_for=_resolver()) == []
+
+
 def test_taxiing_from_the_apron_onto_the_strip_is_not_a_landing() -> None:
     """Aprons are not levelled to the strip's height: off the strip a low
     sample is "unknown", never "airborne", so lining up is no touchdown."""
