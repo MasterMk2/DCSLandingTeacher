@@ -289,12 +289,15 @@ async def rescan_flight(
             continue
         report.aircraft_scanned += 1
         report.samples_scanned += len(samples)
+        # The WOW ceiling depends on the airframe (a KC-135 stands 3.75 m up
+        # on its wheels): the gate replay and the re-detection both use it.
+        aircraft_detection = detection.for_airframe(aircraft.name)
         contacts = await asyncio.to_thread(
             find_contacts,
             samples,
             carriers,
             statics,
-            detection,
+            aircraft_detection,
             deck_altitude_for,
             runway_surface_for,
         )
@@ -315,7 +318,7 @@ async def rescan_flight(
                 aircraft.id,
                 flight_id,
                 contact,
-                detection,
+                aircraft_detection,
                 deck_altitude_for,
                 runway_surface_for,
             )
