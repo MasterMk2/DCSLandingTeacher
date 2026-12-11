@@ -743,10 +743,10 @@ class _FixedRunway:
     """A runway provider that always resolves to the same strip."""
 
     def __init__(self, runway: Runway) -> None:
-        self._runway = runway
+        self.runway = runway
 
     async def resolve(self, latitude, longitude, course_deg):  # noqa: ANN001
-        return self._runway
+        return self.runway
 
 
 async def test_a_land_landing_records_which_airfield_it_was(session_factory) -> None:
@@ -800,3 +800,75 @@ async def test_a_land_landing_records_which_airfield_it_was(session_factory) -> 
     assert len(landings) == 1
     assert landings[0].kind == "land"
     assert landings[0].venue_name == "Nellis 03L"
+
+
+async def test_a_regrade_moves_stored_heights_onto_the_seeds_touchdown_zone(
+    session_factory,
+) -> None:
+    """The seed learns its touchdown-zone height after the landing was graded.
+
+    The strip lies 20 m above the field elevation the seed gives (as Incirlik
+    23 does by 16 m), so the landing was graded with every height 20 m high.
+    A re-grade only has the stored heights; it must move them onto the
+    strip, through the same runway resolution a re-grade really does.
+    """
+    from sqlalchemy import select
+
+    from app.grading.config import GradingConfig
+    from app.ingest import TrackIngestor
+    from app.models.entities import Landing
+    from app.pipeline import LandingPipeline
+    from tests.helpers import LAT0, LON0, make_acmi_text, make_approach_samples
+
+    # The shared fixture lands north-bound at (LAT0, LON0) off a 20 m deck.
+    field = Runway(
+        airbase="Incirlik",
+        name="23",
+        threshold_lat=LAT0 - 300.0 / 111_320.0,
+        threshold_lon=LON0,
+        elevation_m=0.0,
+        heading_deg=0.0,
+        length_m=3050.0,
+        width_m=45.0,
+        glidepath_intercept_m=300.0,
+    )
+    provider = _FixedRunway(field)
+    pipeline = LandingPipeline(session_factory, GradingConfig({}), runway_provider=provider)
+    ingestor = TrackIngestor(
+        session_factory,
+        landing_listener=pipeline.handle_landing,
+        landing_finalize_listener=pipeline.finalize_landing,
+        sample_buffer_s=600.0,
+    )
+    flown_deg = 3.5
+    text = make_acmi_text(
+        make_approach_samples(
+            outcome="full_stop", glideslope_deg=flown_deg, pre_touchdown_descent_ms=1.2
+        ),
+        include_carrier=False,
+    )
+    try:
+        for line in text.splitlines():
+            await ingestor.handle_line(line)
+    finally:
+        await ingestor.close()
+
+    async with session_factory() as session:
+        (landing,) = (await session.execute(select(Landing))).scalars().all()
+    assert landing.metrics is not None
+    before = landing.metrics["glidepath_threshold_crossing_height_m"]
+    # Flown onto the aim point 300 m past the threshold, and read 20 m high
+    # from a field elevation 20 m below the strip.
+    expected = 300.0 * math.tan(math.radians(flown_deg)) + 20.0
+    assert before == pytest.approx(expected, abs=2.0)
+
+    provider.runway = replace(field, tdz_elevation_m=20.0)
+    payload = await pipeline.regrade(landing)
+
+    after = payload["metrics"]["glidepath_threshold_crossing_height_m"]
+    assert after == pytest.approx(before - 20.0, abs=0.5)
+    async with session_factory() as session:
+        stored = await session.get(Landing, landing.id)
+    assert stored is not None
+    assert stored.approach_track["geometry"]["aiming_point_elevation_m"] == 20.0
+    assert stored.approach_track["geometry"]["tdz_elevation_m"] == 20.0

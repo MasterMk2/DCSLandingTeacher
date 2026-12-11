@@ -28,6 +28,17 @@ from typing import Any
 #: so an approach flown down DCS's own ILS reads "low" against this default.
 DEFAULT_AIMING_POINT_M = 300.0
 
+#: Smallest difference between an ILS antenna's ground
+#: (:attr:`Runway.tdz_elevation_m`) and the airfield elevation that is read
+#: as the runway sloping rather than as where the antenna was sited. Measured
+#: on aircraft standing on the runway (production touchdown and roll-out
+#: heights per airframe, AGL recordings; ``docs/grading-references.md`` §10):
+#: Senaki 09's antenna ground is 0.45 m below a strip that lies at the field
+#: elevation, while Incirlik 05 (+0.70; the strip measured +0.59) and Beslan
+#: 10 (+0.82) are real. Three points, so a boundary between them rather than
+#: a measured noise level.
+TDZ_SITING_TOLERANCE_M = 0.5
+
 
 @dataclass(frozen=True)
 class Runway:
@@ -79,6 +90,29 @@ class Runway:
     def glidepath_source(self) -> str:
         """``"ils"`` when the anchor is DCS's ILS glidepath, else ``"default"``."""
         return "ils" if self.glidepath_intercept_m is not None else "default"
+
+    @property
+    def glidepath_origin_elevation_m(self) -> float:
+        """Height (MSL) of the runway at the glidepath origin.
+
+        What a land approach's heights are measured from: the reference
+        glidepath starts on the runway at :meth:`glidepath_origin_m`, so its
+        height there is the runway's height there. ``elevation_m`` is one
+        value per airfield and misses sloping strips by up to 30 m (McCarran
+        25L); ``tdz_elevation_m``, the ground the ILS glideslope antenna
+        stands on, follows the slope but stands beside the strip, not on it.
+        So the antenna's ground is taken only where it departs from the
+        field elevation by at least :data:`TDZ_SITING_TOLERANCE_M`. Without
+        an ILS the seed knows no height for this end, and the field's
+        ``elevation_m`` stands in.
+        """
+        if (
+            self.glidepath_intercept_m is not None
+            and self.tdz_elevation_m is not None
+            and abs(self.tdz_elevation_m - self.elevation_m) >= TDZ_SITING_TOLERANCE_M
+        ):
+            return self.tdz_elevation_m
+        return self.elevation_m
 
     def as_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {

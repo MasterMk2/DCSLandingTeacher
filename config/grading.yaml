@@ -74,7 +74,7 @@ detection:
   # the ground" (and called a parked one "landed" whenever its AGL wobbled
   # under 3 m). For a listed airframe the ceiling is its resting AGL plus
   # wow_agl_margin_m. Resting AGL = median AGL below 8 m/s ground speed in
-  # 8 real DCS2ACMI 1.9.5 recordings (docs/grading-references.md §10).
+  # 8 real DCS2ACMI 1.9.5 recordings (docs/grading-references.md §11).
   # Matched like aoa_bands: case-insensitive substring of the ACMI Name,
   # first match wins. Only measured airframes are listed; the rest keep 3 m.
   wow_agl_margin_m: 1.0

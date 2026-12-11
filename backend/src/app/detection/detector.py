@@ -64,7 +64,7 @@ class AirframeGroundHeight:
     parked on a runway does not read 0. Measured on real recordings: a
     fighter reads 1.2-2.3 m, under the 3 m ``wow_agl_threshold_m``; a B-1B
     3.7 m, a KC-135 / E-3A 3.75 m and a C-130J 4.5 m, above it -- so those
-    were never "on the ground" at all (docs/grading-references.md §10).
+    were never "on the ground" at all (docs/grading-references.md §11).
     """
 
     #: Table key, for logs and docs (``bomber_b1b`` ...).

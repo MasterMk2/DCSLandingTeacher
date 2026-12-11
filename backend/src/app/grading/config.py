@@ -44,7 +44,7 @@ _DEFAULTS: dict[str, Any] = {
         "sample_buffer_s": 600.0,
         # 地上で基準点が 3 m より高い機種の接地の上限 = 静止時の AGL +
         # wow_agl_margin_m。値と測り方は grading.yaml と
-        # docs/grading-references.md §10。書いた順に照合する。
+        # docs/grading-references.md §11。書いた順に照合する。
         "wow_agl_margin_m": 1.0,
         "on_ground_agl_by_airframe": {
             "c130j": {"match": ["C-130J"], "on_ground_agl_m": 4.49},
