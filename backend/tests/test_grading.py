@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 import pytest
@@ -2416,15 +2417,17 @@ def test_the_one_percent_ratio_is_left_out_below_a_hundred_knots() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _runway_behind_touchdown(threshold_short_m: float = 300.0, **fields):
+def _runway_behind_touchdown(
+    threshold_short_m: float = 300.0, elevation_m: float = DECK_ALTITUDE_M, **fields
+):
     """A runway whose threshold is ``threshold_short_m`` before the synthetic
     touchdown point (the approach in :func:`_land_event` flies north onto
-    ``LAT0``/``LON0``), at the altitude the samples are built on."""
+    ``LAT0``/``LON0``), by default at the altitude the samples are built on."""
     from app.detection.geometry import offset_position
     from app.runways.models import Runway
 
     lat, lon = offset_position(LAT0, LON0, 0.0, -threshold_short_m, 0.0)
-    return Runway("Test", "36", lat, lon, DECK_ALTITUDE_M, 0.0, 2500.0, 45.0, **fields)
+    return Runway("Test", "36", lat, lon, elevation_m, 0.0, 2500.0, 45.0, **fields)
 
 
 def test_runway_reference_is_anchored_at_the_default_aiming_point_without_an_ils() -> None:
@@ -2494,3 +2497,107 @@ def test_reanchoring_a_stored_analysis_matches_building_it_on_the_new_anchor() -
     before = [s.distance_to_go for s in stored.samples]
     assert reanchor_runway_reference(stored, other) is False
     assert [s.distance_to_go for s in stored.samples] == before
+
+
+#: A strip whose seed has the field elevation 20 m below it -- Incirlik 23 is
+#: 16 m above its field, McCarran 25L 30 m below -- and the ILS antenna on
+#: the strip, 300 m past the threshold: where the synthetic approach is aimed.
+_FIELD_BELOW_M = 20.0
+
+
+def _sloping(**fields):
+    return _runway_behind_touchdown(
+        elevation_m=DECK_ALTITUDE_M - _FIELD_BELOW_M, glidepath_intercept_m=300.0, **fields
+    )
+
+
+def test_a_sloping_strip_measures_the_approach_from_its_touchdown_zone() -> None:
+    """Measured from the one field elevation, every height on this approach
+    read 20 m high: the reference deviation, the threshold crossing height,
+    and the fitted line met the runway 380 m (20 m / tan 3 deg) short of
+    where it was aimed. Measured from the strip at the glidepath origin, the
+    3 deg approach onto the aim point is what it reads as."""
+    from app.grading.land_grader import grade_land_landing
+
+    event = _land_event()
+    analysis = build_approach_analysis(
+        event, 3.0, runway=_sloping(tdz_elevation_m=DECK_ALTITUDE_M)
+    )
+
+    assert analysis.geometry is not None
+    assert analysis.geometry["aiming_point_elevation_m"] == DECK_ALTITUDE_M
+    for sample in analysis.samples:
+        if sample.time < -5:
+            assert sample.glideslope_deviation == pytest.approx(0.0, abs=1.5)
+    result = grade_land_landing(analysis, CONFIG)
+    glideslope = next(c for c in result.components if c.name == "glideslope")
+    tch = 300.0 * math.tan(math.radians(3.0))
+    assert glideslope.evidence["threshold_crossing_height_m"] == pytest.approx(tch, abs=1.5)
+    assert glideslope.evidence["aim_point_from_threshold_m"] == pytest.approx(300.0, abs=30.0)
+
+
+def test_reanchoring_moves_stored_heights_onto_the_touchdown_zone() -> None:
+    """Rows graded before the seed's touchdown-zone heights were used measured
+    every height from the field elevation they stored. A re-grade moves them
+    by the one constant between the two, and then reads exactly what a fresh
+    build on the current seed reads -- and back, should the seed lose it."""
+    from app.grading.deviations import ApproachAnalysis, reanchor_runway_reference
+
+    event = _land_event()
+    field = _sloping()
+    strip = _sloping(tdz_elevation_m=DECK_ALTITUDE_M)
+    built = build_approach_analysis(event, 3.0, runway=field)
+    assert built.geometry is not None
+    # As a row from before the key existed, read back from the database.
+    del built.geometry["aiming_point_elevation_m"]
+    stored = ApproachAnalysis.from_dict(built.as_dict())
+
+    for runway in (strip, field):
+        fresh = build_approach_analysis(event, 3.0, runway=runway)
+        assert reanchor_runway_reference(stored, runway) is True
+        assert stored.geometry == fresh.geometry
+        for moved, rebuilt in zip(stored.samples, fresh.samples, strict=True):
+            assert moved.agl == pytest.approx(rebuilt.agl, abs=0.011)
+            assert moved.glideslope_deviation == pytest.approx(
+                rebuilt.glideslope_deviation, abs=0.011
+            )
+        heights = [s.agl for s in stored.samples]
+        assert reanchor_runway_reference(stored, runway) is False
+        assert [s.agl for s in stored.samples] == heights
+
+
+def test_the_bundled_seeds_take_the_antenna_ground_only_where_the_strip_slopes() -> None:
+    """Measured on aircraft standing on the strips (production roll-outs per
+    airframe against level fields; AGL recordings): Senaki 09's antenna stands
+    0.45 m below a strip at the field elevation, so the field's height is
+    kept there; Incirlik and Beslan rise, and McCarran 25L lies 30 m below
+    the field's one elevation."""
+    import json
+    from pathlib import Path
+
+    from app.runways.models import Runway
+
+    seeds = Path(__file__).resolve().parents[2] / "config" / "runways"
+
+    def seeded(theatre: str, airbase: str, name: str) -> Runway:
+        data = json.loads((seeds / f"runways-{theatre}.json").read_text(encoding="utf-8"))
+        return next(
+            Runway.from_dict(r)
+            for r in data["runways"]
+            if r["airbase"] == airbase and r["name"] == name
+        )
+
+    senaki = seeded("Caucasus", "Senaki", "09")
+    assert senaki.tdz_elevation_m is not None
+    assert senaki.glidepath_origin_elevation_m == senaki.elevation_m
+    for theatre, airbase, name, height in (
+        ("Caucasus", "Beslan", "10", None),
+        ("Syria", "Incirlik", "05", None),
+        ("Syria", "Incirlik", "23", 63.88),
+        ("Nevada", "McCarran International", "25L", 631.50),
+    ):
+        runway = seeded(theatre, airbase, name)
+        assert runway.tdz_elevation_m is not None
+        assert runway.glidepath_origin_elevation_m == runway.tdz_elevation_m != runway.elevation_m
+        if height is not None:
+            assert runway.glidepath_origin_elevation_m == pytest.approx(height, abs=0.01)

@@ -92,7 +92,16 @@ def _reapply_reference_slope(analysis: ApproachAnalysis, slope_deg: float) -> No
 # 平均」は、3.0° で飛んでも狙点が基準点と違えば閾値際で 1° 超の誤差になり、
 # 本番 265 件中 64 件で飛んだ角度と符号が逆だった。評価窓は閾値か 50 ft の
 # 早い方まで。再採点は基準点をシードから引き直してから偏差を作り直す。
-GRADING_VERSION = "9"
+# 10 は main の PR #81 (対地速度を位置が初めて報告された時刻どうしで測る)。
+# この本番用の系統には移植していない。
+# 11 (2026-12-11): 陸上の高さ (AGL) を、飛行場に 1 つの elevation_m ではなく
+# グライドパス基準点での滑走路面の高さから測る。ILS 送信所の地面の高さ
+# (シードの tdz_elevation_m) が elevation_m と 0.5 m 以上違う方向だけ、
+# 滑走路が傾いているとみてそちらを使う (Runway.glidepath_origin_elevation_m)。
+# 50 ft の評価窓・1000 ft ゲート・狙点・閾値通過高・パターン高度が動く。
+# 角度は高さの定数のずれでは変わらない。保存済みの高さは定数 1 つずらせば
+# よいので、再採点で反映される (reanchor_runway_reference)。
+GRADING_VERSION = "11"
 
 
 def _row_approach_pattern(

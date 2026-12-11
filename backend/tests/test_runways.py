@@ -96,6 +96,32 @@ def test_aiming_point_lies_past_the_threshold_along_the_runway() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("tdz", "intercept", "expected"),
+    [
+        # Level: the antenna stands at the field elevation (68 of 107 ILS).
+        (100.0, 250.0, 100.0),
+        # Senaki 09: the antenna's ground 0.45 m below a strip that aircraft
+        # standing on it put at the field elevation.
+        (99.55, 250.0, 100.0),
+        # Beslan 10: the strip itself rises, as aircraft on it show.
+        (100.82, 250.0, 100.82),
+        # McCarran 25L: 29.9 m below the one elevation of the field.
+        (70.12, 250.0, 70.12),
+        # Without an ILS the seed has no height for this end.
+        (None, None, 100.0),
+    ],
+)
+def test_approach_heights_start_from_the_antenna_ground_only_where_the_strip_slopes(
+    tdz: float | None, intercept: float | None, expected: float
+) -> None:
+    runway = Runway(
+        "Test", "09", 42.0, 42.0, 100.0, 90.0, 2500.0, 45.0,
+        glidepath_intercept_m=intercept, tdz_elevation_m=tdz,
+    )
+    assert runway.glidepath_origin_elevation_m == pytest.approx(expected)
+
+
 def test_match_rejects_the_opposite_end_of_the_same_strip() -> None:
     """Both ends are metres apart in heading terms but invert every deviation.
 
