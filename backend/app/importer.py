@@ -396,6 +396,7 @@ class ImportJobManager:
             detection_config=self._detection_config,
             deck_altitude_for=self._pipeline.deck_altitude_for,
             keep_all_tracks=self._keep_all_tracks,
+            runway_surface_for=self._pipeline.runway_surface_at,
         )
         holder.append(
             _DuplicateGuard(job, self._session_factory, self._pipeline, ingestor)

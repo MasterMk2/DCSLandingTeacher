@@ -209,6 +209,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # 海面基準)。carriers.yaml が読めていれば解決器が値を返す。
                 deck_altitude_for=pipeline.deck_altitude_for,
                 keep_all_tracks=settings.keep_all_tracks,
+                # AGL の無い録画で最後に頼る地面 (滑走路シードの舗装面)。
+                runway_surface_for=pipeline.runway_surface_at,
             )
             await multi_source_manager.start()
             # Legacy compatibility: expose first source's client as acmi_client

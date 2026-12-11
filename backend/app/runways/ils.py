@@ -19,6 +19,15 @@ GPI is the antenna's along-track position projected onto the runway axis.
 pairs each antenna with a seeded landing direction; the command-line entry
 point in ``scripts/dlt_ils_from_beacons.py`` writes the result back into the
 ``config/runways/`` seeds as ``glidepath_intercept_m``.
+
+The antenna's grid ``position`` also carries the ground height it stands on,
+which is written as ``tdz_elevation_m``: the height of that end of the runway.
+A seed has one elevation per airfield, and DCS's runways are not all flat --
+measured against Tacview's AGL on real recordings, Incirlik's strip rises 21 m
+from end to end and Nellis's 2.5 m. Where an AGL track was available the
+antenna's ground height agreed with the median strip surface at its
+along-track position to 0.2 m (Incirlik 05 and 23, Kutaisi, Kobuleti, Al
+Dhafra, Shiraz); Senaki's stands 0.45 m below its strip.
 """
 
 from __future__ import annotations
@@ -55,6 +64,9 @@ _GEO_RE = re.compile(
     r"positionGeo\s*=\s*\{\s*latitude\s*=\s*([-+0-9.eE]+)\s*,\s*longitude\s*=\s*([-+0-9.eE]+)"
 )
 _DIRECTION_RE = re.compile(r"direction\s*=\s*([-+0-9.eE]+)")
+#: DCS grid ``position = { x, y, z }``; ``y`` is the height. ``positionGeo``
+#: does not match: ``position`` must be followed by ``=``.
+_POSITION_RE = re.compile(r"position\s*=\s*\{\s*[-+0-9.eE]+\s*,\s*([-+0-9.eE]+)\s*,")
 
 
 @dataclass(frozen=True)
@@ -66,6 +78,9 @@ class GlideslopeBeacon:
     longitude: float
     #: Landing heading of the runway this glideslope serves, true degrees.
     landing_heading_deg: float | None
+    #: Height (MSL) of the ground the antenna stands on, from the grid
+    #: ``position``; ``None`` when the entry has none.
+    ground_elevation_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +120,7 @@ def parse_glideslope_beacons(text: str) -> list[GlideslopeBeacon]:
             continue
         callsign = _CALLSIGN_RE.search(body)
         direction = _DIRECTION_RE.search(body)
+        position = _POSITION_RE.search(body)
         heading: float | None = None
         if direction is not None:
             # ``direction`` points from the antenna back down the approach;
@@ -116,6 +132,7 @@ def parse_glideslope_beacons(text: str) -> list[GlideslopeBeacon]:
                 latitude=float(geo.group(1)),
                 longitude=float(geo.group(2)),
                 landing_heading_deg=heading,
+                ground_elevation_m=float(position.group(1)) if position else None,
             )
         )
     return beacons
@@ -191,16 +208,23 @@ def match_glideslopes(
 
 
 def apply_intercepts(runways: list[Runway], matches: list[GlideslopeMatch]) -> list[Runway]:
-    """``runways`` with ``glidepath_intercept_m`` set from ``matches``.
+    """``runways`` with ``glidepath_intercept_m`` and ``tdz_elevation_m`` set from ``matches``.
 
-    Directions without a match keep ``None`` -- including one that had a
-    value from an earlier run, so a re-run against a corrected seed never
-    leaves a stale anchor behind.
+    Directions without a match keep ``None`` for both -- including one that
+    had a value from an earlier run, so a re-run against a corrected seed
+    never leaves a stale anchor or height behind.
     """
     from dataclasses import replace
 
-    by_key = {(m.runway.airbase, m.runway.name): m.intercept_m for m in matches}
-    return [
-        replace(runway, glidepath_intercept_m=by_key.get((runway.airbase, runway.name)))
-        for runway in runways
-    ]
+    by_key = {(m.runway.airbase, m.runway.name): m for m in matches}
+    out: list[Runway] = []
+    for runway in runways:
+        match = by_key.get((runway.airbase, runway.name))
+        out.append(
+            replace(
+                runway,
+                glidepath_intercept_m=match.intercept_m if match else None,
+                tdz_elevation_m=match.beacon.ground_elevation_m if match else None,
+            )
+        )
+    return out

@@ -36,6 +36,7 @@ flowchart LR
 | [`importer.py`](../backend/app/importer.py) | ACMI ファイルインポート（`POST /api/import`）。アップロードされた記録をリアルタイムと同一の ingest→検出→採点パイプラインでバックグラウンド処理し、ジョブ状態を管理。既存着陸との重複は `ReferenceTime`＋タッチダウン時刻＋機体 ID で判定してスキップ |
 | [`api/imports.py`](../backend/app/api/imports.py) | インポート REST エンドポイント（認証対象）: `POST /api/import`、`GET /api/imports`、`GET /api/imports/{id}` |
 | [`detection/`](../backend/app/detection/) | WOW 相当判定・タッチダウン検出、空母/空港の識別、ボルター/タッチアンドゴー/full-stop の分類（`classify.py`）、FLOLS 幾何計算（`geometry.py`） |
+| [`runways/surface.py`](../backend/app/runways/surface.py) | AGL も OnGround も無く、近くに艦も静的オブジェクトも無い録画で検出器が最後に頼る地面: 滑走路シードの舗装面の高さ（傾いた滑走路は ILS 送信所の高さ `tdz_elevation_m` で両端を結ぶ）。判定の規則と実測は [`grading-references.md`](grading-references.md) §9 |
 | [`grading/lso_grader.py`](../backend/app/grading/lso_grader.py) | 空母着艦への米海軍式 LSO グレード＋ファクター付与。BURBLE のみヒューリスティック検出（下記「BURBLE 検出について」） |
 | [`grading/carrier_pattern.py`](../backend/app/grading/carrier_pattern.py) | 空母 Case I パターンの読み取り（測定と講評のみ）。着艦区域の座標系を艦自身の座標系（x = 艦首方向、y = 右舷）へ剛体変換し、陸上のパターン解析（`pattern.py`）でブレイク（キスオフ）とダウンウィンドを切り出したうえで、アビーム・90・ウェイク・グルーブ時間・接地時の沈下（フレアの有無）を測る |
 | [`grading/land_grader.py`](../backend/app/grading/land_grader.py) | 陸上着陸への A〜E 簡易評点 |
@@ -45,7 +46,7 @@ flowchart LR
 | [`grading/carriers.py`](../backend/app/grading/carriers.py) | `config/carriers.yaml`（艦別の着艦区域ジオメトリ、Issue #3）の読み込みと解決。米空母の値は MOOSE AIRBOSS から（アングルドデッキは左舷へ 9.14°、グライドスロープの終点は 3 番ワイヤーの 2 m 上）。**このサーバの実トラップでは未検証**（`validated: false`） |
 | [`grading/deviations.py`](../backend/app/grading/deviations.py) | 進入区間の偏差（残距離・グライドスロープ偏差・横ずれ）。空母は **甲板と一緒に動く座標系**: 各サンプル時刻の艦位置・艦首方位から目標ワイヤーを置き直し、高さは甲板から測る（Tacview の AGL は海面基準なので使わない）。G の導出用に、接地時刻で固定した地面座標（`fixed_along` / `fixed_lateral`）も併せて持つ |
 | [`pipeline.py`](../backend/app/pipeline.py) | 検出 → 採点 → DB 保存 → WebSocket 通知の一連パイプライン。再評価（regrade）と、生の航跡からの作り直し（rebuild）も担当 |
-| [`rebuild.py`](../backend/app/rebuild.py) | 保存済みの着陸を DB の生の航跡（`tracks`）から作り直すための読み戻し。機体のサンプル・同じフライトの全空母・地面基準（最寄りの艦か静的オブジェクト）をライブ取り込みと同じ形で組み立て、今の検出器が切り出したイベントのうち保存時刻 ±2 秒のものだけを同じ着陸とみなす |
+| [`rebuild.py`](../backend/app/rebuild.py) | 保存済みの着陸を DB の生の航跡（`tracks`）から作り直すための読み戻し。機体のサンプル・同じフライトの全空母・地面基準（最寄りの艦か静的オブジェクト、無ければ滑走路シード）をライブ取り込みと同じ形で組み立て、今の検出器が切り出したイベントのうち保存時刻 ±2 秒のものだけを同じ着陸とみなす |
 | [`models/`](../backend/app/models/) | SQLAlchemy (async, aiosqlite) エンティティ。着陸の進入区間（FR-7 再評価要件）は別テーブル `landing_tracks` に zlib 圧縮した JSON で持ち、`Landing.approach_track` から列のように読み書きする。`landings` の行の途中に数百 KB の JSON があると、一覧が並べ替え・絞り込みに使う後ろの列を読むたびにそれを読み飛ばすことになるため（合成 1,723 件で一覧 1,025 ms → 11 ms）。着陸行を消すと進入区間も消えるトリガー付き。スキーマは Alembic マイグレーションで管理（[`migrations/`](../backend/migrations/)、起動時自動適用） |
 | [`api/routes.py`](../backend/app/api/routes.py) | REST + WebSocket エンドポイント（下記 API セクション） |
 | [`api/notifier.py`](../backend/app/api/notifier.py) | WebSocket 接続管理・着陸通知のブロードキャスト |

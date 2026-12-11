@@ -17,7 +17,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.detection.detector import LandingEvent
+from app.detection.detector import LandingEvent, RunwaySurface
 from app.grading.carriers import (
     CarrierGeometryBook,
 )
@@ -352,6 +352,18 @@ class LandingPipeline:
         )
         return geometry.deck_altitude_m if geometry is not None else None
 
+    def runway_surface_at(self, latitude: float, longitude: float) -> RunwaySurface | None:
+        """The runway seeds' ground at a position, for the DETECTOR.
+
+        Its last resort for a recording with neither AGL nor OnGround and no
+        ship or static nearby (see :class:`app.detection.detector.RunwaySurface`).
+        ``None`` without a runway provider, or one that cannot answer.
+        """
+        surface_at = getattr(self._runway_provider, "surface_at", None)
+        if surface_at is None:
+            return None
+        return surface_at(latitude, longitude)
+
     async def _resolve_runway(self, event: LandingEvent):
         """Real runway geometry for a land landing (``None`` when unknown)."""
         if event.kind != "land":
@@ -611,6 +623,7 @@ class LandingPipeline:
                 touchdown_time,
                 self._config.to_detection_config(),
                 self.deck_altitude_for,
+                runway_surface_for=self.runway_surface_at,
             )
         if aircraft is None or not found.samples:
             raise AppError(

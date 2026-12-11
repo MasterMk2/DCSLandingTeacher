@@ -13,6 +13,10 @@ Weight-on-wheels (WOW) equivalent:
   ``altitude - ground_altitude`` supplied by the caller (the elevation of
   the nearby airfield / carrier deck). AGL at or below
   ``wow_agl_threshold_m`` counts as "on deck".
+- With none of those, the runway seeds are the last resort
+  (:class:`RunwaySurface`): on a paved strip the same threshold applies to
+  the height above the strip, off it nothing but "clearly airborne" is
+  told.
 
 A *touchdown* is an airborne -> on-deck transition whose descent rate just
 before contact stays below ``max_touchdown_descent_ms`` (harder contacts are
@@ -84,6 +88,20 @@ class DetectionConfig:
     post_touchdown_tail_s: float = 5.0
     #: Bounces below this AGL between contacts are merged into one event.
     bounce_merge_agl_m: float = 15.0
+    #: The runway-seed fallback (:class:`RunwaySurface`) knows the height of
+    #: the paved strip, not of the ground around it: aprons, taxiways and the
+    #: field's surroundings differ from it by metres. Off the strip a sample
+    #: therefore counts as airborne only this far above the strip's height,
+    #: and as unknown below that -- never as on the ground.
+    strip_airborne_m: float = 15.0
+    #: A contact judged against a runway seed only counts when the aircraft
+    #: was more than ``strip_airborne_m`` above the strip within this many
+    #: seconds before it. Where the seed's height is off by more than the WOW
+    #: threshold (a sloped strip with no ILS height for its end), a jet
+    #: rolling or taxiing from the high part onto the low part would
+    #: otherwise read as "airborne, then on the ground" -- a landing that
+    #: never happened. An arrival is always higher than that a minute out.
+    strip_contact_lookback_s: float = 60.0
 
 
 @dataclass
@@ -206,6 +224,59 @@ class CarrierState:
 #: geometry book. Supplied by the caller because the book lives in the
 #: grading layer, which the detector deliberately does not import.
 DeckAltitudeResolver = Callable[["CarrierState"], float | None]
+
+
+@dataclass(frozen=True)
+class RunwaySurface:
+    """The runway seed's answer for one position: the last-resort ground.
+
+    For a recording with neither ``AGL`` nor ``OnGround`` and no ship or
+    static object nearby (DCS2ACMI 1.9.1 wrote no AGL at all), the only
+    height reference left is the runway geometry the grader already uses.
+    Measured against Tacview's AGL on real recordings, DCS flattens the paved
+    strip to the seed's height (median within 0.3 m at nine airfields,
+    including 15 m past the edges and 60 m past the ends), but not the ground
+    around it --
+    and not every strip is level, which is what ``tdz_elevation_m`` in the
+    seed is for. Built by :mod:`app.runways.surface`.
+    """
+
+    #: Height (MSL) of the strip at (or, off it, nearest to) the position.
+    elevation_m: float
+    #: True when the position is on the paved strip, where the height is
+    #: good enough to call weight-on-wheels; False within reach of a strip
+    #: but off it, where it is only good enough to call "clearly airborne".
+    on_strip: bool
+
+
+#: ``(latitude, longitude) -> RunwaySurface | None`` (``None`` far from any
+#: seeded runway). Supplied by the caller because the seeds live in the
+#: runways layer.
+RunwaySurfaceResolver = Callable[[float, float], "RunwaySurface | None"]
+
+
+def runway_wow(
+    sample: TrackSample, surface: RunwaySurface | None, config: DetectionConfig
+) -> bool | None:
+    """Weight-on-wheels judged against a runway seed: True / False / None.
+
+    On the strip the test is a band, as over a deck: more than
+    ``wow_agl_threshold_m`` below the seed's height means the seed is wrong
+    about this spot (a strip that slopes away from it), and wrong in the
+    direction that would call a jet still flying "on the ground" -- so the
+    answer is "unknown", which never starts a touchdown. Off the strip only
+    "clearly airborne" can be told.
+    """
+    if surface is None or sample.altitude is None:
+        return None
+    height = sample.altitude - surface.elevation_m
+    if not surface.on_strip:
+        return False if height > config.strip_airborne_m else None
+    if height > config.wow_agl_threshold_m:
+        return False
+    if height < -config.wow_agl_threshold_m:
+        return None
+    return True
 
 
 @dataclass
@@ -434,7 +505,54 @@ def _reference_surfaces(
     return surfaces
 
 
-def _descent_rate_before(samples: list[TrackSample], index: int, span_s: float = 3.0) -> float | None:
+def _runway_surfaces(
+    samples: list[TrackSample],
+    surfaces: list[tuple[float | None, bool]],
+    runway_surface_for: RunwaySurfaceResolver | None,
+) -> list[RunwaySurface | None]:
+    """The runway seed's surface for each sample that has no other reference.
+
+    ``None`` wherever the sample already answers the WOW question itself
+    (``OnGround`` / ``AGL``) or a deck or ``ground_altitude_m`` covers it, so
+    recordings that worked before are judged exactly as before.
+    """
+    if runway_surface_for is None:
+        return [None] * len(samples)
+    out: list[RunwaySurface | None] = []
+    for sample, (surface, _is_deck) in zip(samples, surfaces):
+        if (
+            surface is not None
+            or sample.on_ground is not None
+            or sample.agl is not None
+            or sample.latitude is None
+            or sample.longitude is None
+        ):
+            out.append(None)
+        else:
+            out.append(runway_surface_for(sample.latitude, sample.longitude))
+    return out
+
+
+def _flew_before(
+    samples: list[TrackSample],
+    heights: list[float | None],
+    index: int,
+    config: DetectionConfig,
+) -> bool:
+    """Was the aircraft clearly airborne shortly before ``samples[index]``?"""
+    since = samples[index].time - config.strip_contact_lookback_s
+    for j in range(index - 1, -1, -1):
+        if samples[j].time < since:
+            break
+        height = heights[j]
+        if height is not None and height > config.strip_airborne_m:
+            return True
+    return False
+
+
+def _descent_rate_before(
+    samples: list[TrackSample], index: int, span_s: float = 3.0
+) -> float | None:
     """Mean descent rate (m/s, positive down) over ``span_s`` before index."""
     ref = samples[index]
     for j in range(index - 1, -1, -1):
@@ -665,6 +783,7 @@ def analyze_track(
     config: DetectionConfig | None = None,
     current_time: float | None = None,
     deck_altitude_for: DeckAltitudeResolver | None = None,
+    runway_surface_for: RunwaySurfaceResolver | None = None,
 ) -> list[LandingEvent]:
     """Detect landing events in a complete, time-sorted aircraft track.
 
@@ -672,6 +791,11 @@ def analyze_track(
     event whose dwell has not yet elapsed is reported as not finalized (it
     could still turn into a touch-and-go). Offline analysis omits it and
     marks every event finalized.
+
+    ``runway_surface_for`` is the last resort for a sample that has no other
+    reference: no ``OnGround``, no ``AGL``, no deck under it and no
+    ``ground_altitude_m``. Anything that had a reference before is judged
+    exactly as before.
     """
     config = config or DetectionConfig()
     carriers = carriers or {}
@@ -682,16 +806,23 @@ def analyze_track(
     # The surface under each sample, which over a carrier is the deck and
     # not the sea (see _reference_surfaces). Without this the WOW test can
     # never fire for an aircraft that traps.
-    surfaces = _reference_surfaces(
-        samples, carriers, config, deck_altitude_for, ground_altitude_m
-    )
+    surfaces = _reference_surfaces(samples, carriers, config, deck_altitude_for, ground_altitude_m)
+    strips = _runway_surfaces(samples, surfaces, runway_surface_for)
     heights = [
-        compute_agl(s, surface, config, trust_sample_agl=not on_deck)
-        for s, (surface, on_deck) in zip(samples, surfaces)
+        (
+            (s.altitude - strip.elevation_m if s.altitude is not None else None)
+            if strip is not None
+            else compute_agl(s, surface, config, trust_sample_agl=not on_deck)
+        )
+        for s, (surface, on_deck), strip in zip(samples, surfaces, strips)
     ]
     wow = [
-        is_on_deck(s, surface, config, trust_sample_agl=not on_deck)
-        for s, (surface, on_deck) in zip(samples, surfaces)
+        (
+            runway_wow(s, strip, config)
+            if strip is not None
+            else is_on_deck(s, surface, config, trust_sample_agl=not on_deck)
+        )
+        for s, (surface, on_deck), strip in zip(samples, surfaces, strips)
     ]
     # Sank THROUGH the deck: it is in the water beside the ship, not on it.
     # An aircraft on a 3.5 deg path crosses deck height on its way down, so
@@ -700,11 +831,31 @@ def analyze_track(
     # the contact. This is precisely what produced the five bogus carrier
     # "landings" in production. Being below the landing surface is the one
     # unambiguous disqualifier, so it is tracked separately.
+    #
+    # A runway seed that stands ABOVE the strip (a sloped strip whose low end
+    # has no ILS height) puts its band in the air the same way, and the same
+    # disqualifier applies: a jet that "touched" the seed's surface and then
+    # sank below it was flying through it. The landing is then missed rather
+    # than recorded seconds early and metres up.
     below_deck = [
-        on_deck
-        and (agl := compute_agl(s, surface, config, trust_sample_agl=False)) is not None
-        and agl < -config.wow_agl_threshold_m
-        for s, (surface, on_deck) in zip(samples, surfaces)
+        (
+            on_deck
+            and (agl := compute_agl(s, surface, config, trust_sample_agl=False)) is not None
+            and agl < -config.wow_agl_threshold_m
+        )
+        or (
+            strip is not None
+            and strip.on_strip
+            and height is not None
+            and height < -config.wow_agl_threshold_m
+        )
+        for s, (surface, on_deck), strip, height in zip(samples, surfaces, strips, heights)
+    ]
+    # Where the runway seed was the reference, its strip height is the ground
+    # the touchdown is recorded on.
+    surfaces = [
+        (strip.elevation_m, False) if strip is not None else surface
+        for surface, strip in zip(surfaces, strips)
     ]
 
     # Candidate touchdown indices: airborne/on-deck transitions.
@@ -716,6 +867,8 @@ def analyze_track(
             rate = _descent_rate_before(samples, i)
             if rate is not None and rate > config.max_touchdown_descent_ms:
                 continue  # too hard: crash, not a landing
+            if strips[i] is not None and not _flew_before(samples, heights, i, config):
+                continue  # rolled onto a lower part of a strip the seed has wrong
             candidates.append(i)
 
     events: list[LandingEvent] = []

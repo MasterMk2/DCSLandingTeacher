@@ -42,7 +42,8 @@
    "heading_deg": 207.62,
    "length_m": 3557.5,
    "width_m": 60.0,
-   "glidepath_intercept_m": 367.9
+   "glidepath_intercept_m": 367.9,
+   "tdz_elevation_m": 5.88
   },
   {
    "airbase": "Bandar Lengeh",
@@ -73,7 +74,8 @@
    "heading_deg": 301.55,
    "length_m": 3349.1,
    "width_m": 60.0,
-   "glidepath_intercept_m": 132.3
+   "glidepath_intercept_m": 132.3,
+   "tdz_elevation_m": 5.0
   },
   {
    "airbase": "Dubai Intl",
@@ -84,7 +86,8 @@
    "heading_deg": 121.55,
    "length_m": 3349.1,
    "width_m": 60.0,
-   "glidepath_intercept_m": 227.8
+   "glidepath_intercept_m": 227.8,
+   "tdz_elevation_m": 5.0
   },
   {
    "airbase": "Dubai Intl",
@@ -95,7 +98,8 @@
    "heading_deg": 301.56,
    "length_m": 3349.2,
    "width_m": 60.0,
-   "glidepath_intercept_m": 278.1
+   "glidepath_intercept_m": 278.1,
+   "tdz_elevation_m": 5.0
   },
   {
    "airbase": "Dubai Intl",
@@ -106,7 +110,8 @@
    "heading_deg": 121.56,
    "length_m": 3349.2,
    "width_m": 60.0,
-   "glidepath_intercept_m": 111.6
+   "glidepath_intercept_m": 111.6,
+   "tdz_elevation_m": 5.0
   },
   {
    "airbase": "Al Maktoum Intl",
@@ -137,7 +142,8 @@
    "heading_deg": 292.53,
    "length_m": 2874.9,
    "width_m": 60.0,
-   "glidepath_intercept_m": 201.0
+   "glidepath_intercept_m": 201.0,
+   "tdz_elevation_m": 19.51
   },
   {
    "airbase": "Fujairah Intl",
@@ -188,7 +194,8 @@
    "heading_deg": 78.64,
    "length_m": 2222.4,
    "width_m": 60.0,
-   "glidepath_intercept_m": 219.6
+   "glidepath_intercept_m": 219.6,
+   "tdz_elevation_m": 15.53
   },
   {
    "airbase": "Khasab",
@@ -199,7 +206,8 @@
    "heading_deg": 193.61,
    "length_m": 2298.4,
    "width_m": 20.0,
-   "glidepath_intercept_m": 211.8
+   "glidepath_intercept_m": 211.8,
+   "tdz_elevation_m": 16.05
   },
   {
    "airbase": "Khasab",
@@ -220,7 +228,8 @@
    "heading_deg": 269.31,
    "length_m": 3610.6,
    "width_m": 60.0,
-   "glidepath_intercept_m": 111.9
+   "glidepath_intercept_m": 111.9,
+   "tdz_elevation_m": 58.19
   },
   {
    "airbase": "Al Minhad AFB",
@@ -231,7 +240,8 @@
    "heading_deg": 89.31,
    "length_m": 3610.6,
    "width_m": 60.0,
-   "glidepath_intercept_m": 200.3
+   "glidepath_intercept_m": 200.3,
+   "tdz_elevation_m": 52.42
   },
   {
    "airbase": "Qeshm Island",
@@ -262,7 +272,8 @@
    "heading_deg": 302.5,
    "length_m": 3166.4,
    "width_m": 60.0,
-   "glidepath_intercept_m": 97.4
+   "glidepath_intercept_m": 97.4,
+   "tdz_elevation_m": 29.95
   },
   {
    "airbase": "Sharjah Intl",
@@ -273,7 +284,8 @@
    "heading_deg": 122.5,
    "length_m": 3166.4,
    "width_m": 60.0,
-   "glidepath_intercept_m": 189.4
+   "glidepath_intercept_m": 189.4,
+   "tdz_elevation_m": 30.0
   },
   {
    "airbase": "Sharjah Intl",
@@ -404,7 +416,8 @@
    "heading_deg": 294.63,
    "length_m": 4033.4,
    "width_m": 60.0,
-   "glidepath_intercept_m": 225.2
+   "glidepath_intercept_m": 225.2,
+   "tdz_elevation_m": 1487.0
   },
   {
    "airbase": "Shiraz Intl",
@@ -725,7 +738,8 @@
    "heading_deg": 127.09,
    "length_m": 3475.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 233.8
+   "glidepath_intercept_m": 233.8,
+   "tdz_elevation_m": 16.0
   },
   {
    "airbase": "Al Dhafra AFB",
@@ -736,7 +750,8 @@
    "heading_deg": 307.09,
    "length_m": 3475.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 407.3
+   "glidepath_intercept_m": 407.3,
+   "tdz_elevation_m": 16.0
   },
   {
    "airbase": "Al Dhafra AFB",
@@ -747,7 +762,8 @@
    "heading_deg": 127.1,
    "length_m": 3475.7,
    "width_m": 60.0,
-   "glidepath_intercept_m": 231.2
+   "glidepath_intercept_m": 231.2,
+   "tdz_elevation_m": 16.0
   },
   {
    "airbase": "Al Dhafra AFB",

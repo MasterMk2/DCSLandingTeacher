@@ -6,6 +6,7 @@ import io
 import zipfile
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
@@ -534,3 +535,75 @@ async def test_import_survives_a_progress_write_mid_batch(tmp_path, monkeypatch)
 
     assert job["status"] == "completed", job.get("error")
     assert job["landings_detected"] >= 1
+
+
+def _acmi_without_agl(samples) -> str:  # noqa: ANN001
+    """Position and altitude only, as DCS2ACMI 1.9.1 recorded them.
+
+    Written here rather than with make_acmi_text, whose ``:g`` coordinates
+    keep three decimals of longitude (~90 m): wider than the strip whose
+    edges this is about.
+    """
+    lines = [
+        "FileType=text/acmi/tacview",
+        "FileVersion=2.2",
+        "0,ReferenceTime=2024-01-01T00:00:00Z,RecordingTime=2024-01-01T09:00:00Z,DataSource=Test",
+    ]
+    for index, sample in enumerate(samples):
+        lines.append(f"#{1000.0 + sample.time:.2f}")
+        props = [
+            f"T={sample.longitude:.7f}|{sample.latitude:.7f}|{sample.altitude:.2f}|0|0|{sample.heading:.1f}"
+        ]
+        if index == 0:
+            props += ["Type=Air+FixedWing", "Name=F-16C_50", "Pilot=Tester"]
+        lines.append("A1," + ",".join(props))
+    return "\n".join(lines) + "\n"
+
+
+async def test_a_recording_without_agl_imports_its_landing(tmp_path) -> None:
+    """The reported case: a 2023 Nevada recording with neither AGL nor
+    OnGround and no static object near Nellis imported "completed" with zero
+    landings. Through the real upload, importer, gate and pipeline, against
+    the bundled Nevada seed: an F-16 landing 21L, the end of the strip that
+    stands 2.29 m above the field elevation."""
+    import json
+    from pathlib import Path
+
+    from app.runways.models import Runway
+    from tests.helpers import make_runway_arrival_samples
+
+    seed = Path(__file__).resolve().parents[2] / "config" / "runways" / "runways-Nevada.json"
+    runways = [Runway.from_dict(r) for r in json.loads(seed.read_text(encoding="utf-8"))["runways"]]
+    r21l = next(r for r in runways if r.airbase == "Nellis" and r.name == "21L")
+    assert r21l.tdz_elevation_m is not None and r21l.glidepath_intercept_m is not None
+    gpi, high, low = r21l.glidepath_intercept_m, r21l.tdz_elevation_m, r21l.elevation_m
+
+    def ground(x: float) -> float:
+        if x <= gpi:
+            return high
+        return high - (high - low) * (x - gpi) / (r21l.length_m - gpi)
+
+    samples = make_runway_arrival_samples(
+        r21l.threshold_lat, r21l.threshold_lon, r21l.heading_deg, ground_at=ground
+    )
+
+    app = create_app(_settings(tmp_path, runway_seed_dir=str(seed.parent)))
+    async with app.router.lifespan_context(app):
+        async with await _open_client(app) as http:
+            response = await http.post(
+                "/api/import",
+                files={"file": ("old.zip.acmi", _acmi_without_agl(samples).encode(), "text/plain")},
+            )
+            assert response.status_code == 202
+            job = await _wait_for_job(http, response.json()["id"], timeout_s=60.0)
+            assert job["status"] == "completed", job.get("error")
+            assert job["landings_detected"] == 1
+
+            scoped = (
+                await http.get(f"/api/v1/landings?source=import:{response.json()['id']}")
+            ).json()
+            (landing,) = scoped["items"]
+            assert landing["kind"] == "land"
+            assert landing["outcome"] == "full_stop"
+            assert "Nellis" in (landing["venue_name"] or "")
+            assert landing["touchdown_time"] == pytest.approx(1000.0, abs=0.5)
