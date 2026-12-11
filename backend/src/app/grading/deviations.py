@@ -22,7 +22,10 @@ Reference frames (Issue #3):
   default aiming point -- and the published heading. The reference line
   is anchored at a fixed point on the runway, not at wherever the aircraft
   happened to touch down; the land grader separately fits the path that was
-  actually flown and reports its angle and its own intercept.
+  actually flown and reports its angle and its own intercept. Heights are
+  measured from the runway's height at that point
+  (:attr:`Runway.glidepath_origin_elevation_m`), not from the airfield's one
+  elevation, which some sloping DCS strips miss by tens of metres.
 - Nothing resolved: the legacy approximation, referenced to the touchdown
   point itself.
 
@@ -737,7 +740,14 @@ def build_approach_analysis(
         course = runway.heading_deg
         origin_m = runway.glidepath_origin_m(aiming_point_m)
         ref_lat, ref_lon = runway.aiming_point(origin_m)
-        deck_elevation = runway.elevation_m
+        # The reference line starts ON the runway at the origin, so heights
+        # are measured from the runway's height there: the ILS antenna's
+        # ground where it shows the strip sloping away from the field
+        # elevation. The airfield's single elevation misses sloping strips by
+        # up to 30 m, which moved every height on those approaches -- the
+        # 50 ft window floor, the 1000 ft gate, the fitted line's aim point
+        # and threshold crossing height -- by as much.
+        deck_elevation = runway.glidepath_origin_elevation_m
         slope_deg = glideslope_deg
         geometry_payload = {
             "kind": "runway",
@@ -745,6 +755,9 @@ def build_approach_analysis(
             # the plan / 3D views place the runway from this.
             "aiming_point_m": origin_m,
             "aiming_point_source": runway.glidepath_source,
+            # The height every sample's ``agl`` is measured from. A re-grade
+            # needs it to move stored heights onto a corrected seed.
+            "aiming_point_elevation_m": round(deck_elevation, 2),
             **runway.as_dict(),
         }
         # The threshold sits ``origin_m`` short of the origin, so a sample's
@@ -807,10 +820,11 @@ def build_approach_analysis(
 
         agl: float | None
         if runway is not None and sample.altitude is not None:
-            # Height above the *runway*, not above whatever terrain happens
-            # to be under the aircraft: DCS's own AGL follows the ground, so
-            # over a valley or a ridge on final it does not describe the
-            # aircraft's position relative to the landing surface at all.
+            # Height above the *runway* at the glidepath origin, not above
+            # whatever terrain happens to be under the aircraft: DCS's own
+            # AGL follows the ground, so over a valley or a ridge on final it
+            # does not describe the aircraft's position relative to the
+            # landing surface at all.
             agl = sample.altitude - deck_elevation
         elif trust_sample_agl and sample.agl is not None:
             agl = sample.agl
@@ -857,6 +871,12 @@ def reanchor_runway_reference(
     can be rebuilt from it: the signed and the clamped distance-to-go, and the
     deviation against the reference slope.
 
+    The heights move the same way. Each sample's ``agl`` is its altitude less
+    the height stored as ``aiming_point_elevation_m`` -- or, on rows written
+    before that key, less the field's ``elevation_m`` they stored -- so moving
+    them onto the runway's current origin height is one constant shift, with
+    no altitude needed.
+
     Only applies when ``runway`` is the same landing direction the analysis
     was built against; a different resolution means the stored threshold
     distances are in another frame and nothing here can be trusted. Returns
@@ -867,29 +887,47 @@ def reanchor_runway_reference(
         return False
     if geometry.get("airbase") != runway.airbase or geometry.get("name") != runway.name:
         return False
+    # What the stored heights were measured from: read before the runway's
+    # fields in ``geometry`` are refreshed below. Compared rounded, as stored,
+    # so a second pass finds nothing to move.
+    measured_from = geometry.get("aiming_point_elevation_m", geometry.get("elevation_m"))
+    elevation = round(runway.glidepath_origin_elevation_m, 2)
+    height_shift = 0.0
+    if measured_from is not None and abs(float(measured_from) - elevation) >= 0.005:
+        height_shift = float(measured_from) - elevation
     origin_m = runway.glidepath_origin_m(aiming_point_m)
     stored = geometry.get("aiming_point_m")
+    origin_moved = stored is None or abs(float(stored) - origin_m) > 1e-6
     changed = False
-    if stored is None or abs(float(stored) - origin_m) > 1e-6:
+    if origin_moved or height_shift:
         tan_slope = math.tan(math.radians(analysis.glideslope_deg))
         for sample in analysis.samples:
-            if sample.distance_to_threshold is None:
-                continue
-            signed = sample.distance_to_threshold + origin_m
-            sample.signed_distance_to_go = signed
-            sample.distance_to_go = max(0.0, signed)
-            if sample.agl is not None:
+            moved = False
+            if origin_moved and sample.distance_to_threshold is not None:
+                signed = sample.distance_to_threshold + origin_m
+                sample.signed_distance_to_go = signed
+                sample.distance_to_go = max(0.0, signed)
+                moved = True
+            if sample.agl is not None and (moved or height_shift):
+                sample.agl += height_shift
                 sample.glideslope_deviation = sample.agl - sample.distance_to_go * tan_slope
+        changed = True
+    if origin_moved:
         geometry["aiming_point_m"] = origin_m
+    if geometry.get("aiming_point_elevation_m") != elevation:
+        geometry["aiming_point_elevation_m"] = elevation
         changed = True
     if geometry.get("aiming_point_source") != runway.glidepath_source:
         geometry["aiming_point_source"] = runway.glidepath_source
         changed = True
-    if runway.glidepath_intercept_m is not None:
-        if geometry.get("glidepath_intercept_m") != round(runway.glidepath_intercept_m, 1):
-            geometry["glidepath_intercept_m"] = round(runway.glidepath_intercept_m, 1)
+    # The seed's own values behind the two anchors, as a fresh build stores them.
+    current = runway.as_dict()
+    for key in ("glidepath_intercept_m", "elevation_m", "tdz_elevation_m"):
+        if key in current:
+            if geometry.get(key) != current[key]:
+                geometry[key] = current[key]
+                changed = True
+        elif key in geometry:
+            del geometry[key]
             changed = True
-    elif "glidepath_intercept_m" in geometry:
-        del geometry["glidepath_intercept_m"]
-        changed = True
     return changed
