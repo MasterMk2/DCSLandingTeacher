@@ -40,6 +40,16 @@ _DEFAULTS: dict[str, Any] = {
         "climb_out_vertical_ms": 1.5,
         "carrier_proximity_m": 800.0,
         "sample_buffer_s": 600.0,
+        # 地上で基準点が 3 m より高い機種の接地の上限 = 静止時の AGL +
+        # wow_agl_margin_m。値と測り方は grading.yaml と
+        # docs/grading-references.md §11。書いた順に照合する。
+        "wow_agl_margin_m": 1.0,
+        "on_ground_agl_by_airframe": {
+            "c130j": {"match": ["C-130J"], "on_ground_agl_m": 4.49},
+            "kc135_e3": {"match": ["KC-135", "E-3A"], "on_ground_agl_m": 3.75},
+            "b1b": {"match": ["B-1B"], "on_ground_agl_m": 3.72},
+            "tu22m3": {"match": ["Tu-22M3"], "on_ground_agl_m": 3.10},
+        },
     },
     "land_grading": {
         "weights": {
@@ -376,11 +386,22 @@ class GradingConfig:
         return self.section("detection")
 
     def to_detection_config(self):
-        from app.detection.detector import DetectionConfig
+        from app.detection.detector import AirframeGroundHeight, DetectionConfig
 
         d = self.detection
+        ground_heights = tuple(
+            AirframeGroundHeight(
+                name=str(key),
+                match=tuple(str(token) for token in row.get("match") or ()),
+                on_ground_agl_m=float(row["on_ground_agl_m"]),
+            )
+            for key, row in (d.get("on_ground_agl_by_airframe") or {}).items()
+            if isinstance(row, dict)
+        )
         return DetectionConfig(
             wow_agl_threshold_m=float(d["wow_agl_threshold_m"]),
+            on_ground_agl_by_airframe=ground_heights,
+            wow_agl_margin_m=float(d["wow_agl_margin_m"]),
             max_touchdown_descent_ms=float(d["max_touchdown_descent_ms"]),
             full_stop_dwell_s=float(d["full_stop_dwell_s"]),
             touch_and_go_max_dwell_s=float(d["touch_and_go_max_dwell_s"]),

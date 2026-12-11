@@ -374,6 +374,9 @@ geometry:
 
 detection:
   wow_agl_threshold_m: 3.0      # WOW（接地）判定の AGL 閾値
+  wow_agl_margin_m: 1.0         # 下の表の機種は「地上での AGL + これ」まで接地
+  on_ground_agl_by_airframe:    # 地上での AGL が 3 m を超える機種（実測）
+    kc135_e3: {match: ["KC-135", "E-3A"], on_ground_agl_m: 3.75}
   full_stop_dwell_s: 15.0       # この時間滞地したら full-stop
 
 land_grading:

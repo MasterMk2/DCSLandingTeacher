@@ -406,6 +406,11 @@ class TrackIngestor:
         #: Newest sample's WOW estimate per aircraft; a transition to
         #: on-deck is what can create a new touchdown candidate.
         self._last_wow: dict[str, bool | None] = {}
+        #: The detection config as it applies to each aircraft, keyed by the
+        #: ACMI Name it was resolved for (the ceiling of the WOW test depends
+        #: on the airframe; see DetectionConfig.for_airframe). Re-resolved
+        #: when the id is handed to another airframe.
+        self._airframe_detection: dict[str, tuple[str | None, DetectionConfig]] = {}
         #: Highest mission time seen in the current ACMI session.
         self._session_time_high: float | None = None
         #: (ReferenceTime, RecordingTime) of the current ACMI session.
@@ -964,6 +969,7 @@ class TrackIngestor:
         self._carrier_states.clear()
         self._static_positions.clear()
         self._last_wow.clear()
+        self._airframe_detection.clear()
         self._provisional_aircraft.clear()
 
     # ------------------------------------------------------------------
@@ -1110,6 +1116,24 @@ class TrackIngestor:
             return None
         return self._runway_surface_for(sample.latitude, sample.longitude)
 
+    def _detection_config_for(self, obj_id: str) -> DetectionConfig:
+        """The detection config for this aircraft's airframe.
+
+        The name falls back to the last known identity like the landing row's
+        ``airframe`` does: the removal-driven final pass runs after the parser
+        has dropped the object, and judging that pass with the default
+        ceiling would leave a C-130's provisional landing unconfirmed.
+        """
+        airframe = _identity(
+            self._parser.objects.get(obj_id), self._object_meta.get(obj_id), "name"
+        )
+        cached = self._airframe_detection.get(obj_id)
+        if cached is not None and cached[0] == airframe:
+            return cached[1]
+        config = self._detection_config.for_airframe(airframe)
+        self._airframe_detection[obj_id] = (airframe, config)
+        return config
+
     async def _maybe_detect_landing(
         self, obj_id: str, *, force_final: bool = False
     ) -> None:
@@ -1140,12 +1164,15 @@ class TrackIngestor:
         # aircraft on a 19.5 m deck reports 19.5 m AGL, the gate says "not on
         # deck", and the deck-aware pass behind it never runs. Deck-
         # referencing every sample and then never reaching the code that uses
-        # it is how this shipped inert.
+        # it is how this shipped inert. The same goes for the airframe: a
+        # KC-135 stands 3.75 m up on its wheels, so the gate has to use the
+        # ceiling the full pass will use.
+        detection = self._detection_config_for(obj_id)
         wow_now = gate_wow(
             last,
             self._gate_deck_altitude(last),
             lambda: self._ground_altitude_for(last.latitude, last.longitude),
-            self._detection_config,
+            detection,
             lambda: self._runway_surface_at(last),
         )
         wow_before = self._last_wow.get(obj_id)
@@ -1168,7 +1195,7 @@ class TrackIngestor:
             samples,
             ground_altitude,
             self._carrier_states,
-            config=self._detection_config,
+            config=detection,
             current_time=None if force_final else last.time,
             deck_altitude_for=self._deck_altitude_for,
             runway_surface_for=self._runway_surface_for,

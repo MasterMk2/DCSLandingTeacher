@@ -12,9 +12,11 @@ Weight-on-wheels (WOW) equivalent:
 - Otherwise AGL is derived either from the ``AGL`` property or from
   ``altitude - ground_altitude`` supplied by the caller (the elevation of
   the nearby airfield / carrier deck). AGL at or below
-  ``wow_agl_threshold_m`` counts as "on deck".
+  ``wow_agl_threshold_m`` counts as "on deck" -- or, for an airframe whose
+  reference point sits higher than that when it is standing on its wheels,
+  at or below its own ceiling (:meth:`DetectionConfig.for_airframe`).
 - With none of those, the runway seeds are the last resort
-  (:class:`RunwaySurface`): on a paved strip the same threshold applies to
+  (:class:`RunwaySurface`): on a paved strip the same ceiling applies to
   the height above the strip, off it nothing but "clearly airborne" is
   told.
 
@@ -43,7 +45,7 @@ import math
 from bisect import bisect_right
 from collections import deque
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.detection.geometry import (
     haversine_m,
@@ -53,9 +55,60 @@ from app.detection.geometry import (
 )
 
 
+@dataclass(frozen=True)
+class AirframeGroundHeight:
+    """How high one airframe's reference point stands when it is on its wheels.
+
+    Tacview's ``AGL`` (and ``altitude`` minus a deck or runway height) is the
+    height of the object's reference point, not of its wheels, so an aircraft
+    parked on a runway does not read 0. Measured on real recordings: a
+    fighter reads 1.2-2.3 m, under the 3 m ``wow_agl_threshold_m``; a B-1B
+    3.7 m, a KC-135 / E-3A 3.75 m and a C-130J 4.5 m, above it -- so those
+    were never "on the ground" at all (docs/grading-references.md §11).
+    """
+
+    #: Table key, for logs and docs (``bomber_b1b`` ...).
+    name: str
+    #: Case-insensitive substrings of the ACMI ``Name``, first match wins
+    #: (the same rule as ``aoa_bands``).
+    match: tuple[str, ...]
+    #: Measured height of the reference point above the surface at rest.
+    on_ground_agl_m: float
+
+
+def ground_height_for(
+    airframe: str | None, table: tuple[AirframeGroundHeight, ...]
+) -> AirframeGroundHeight | None:
+    """The first row of ``table`` whose ``match`` token is in ``airframe``."""
+    if not airframe:
+        return None
+    name = airframe.upper()
+    for row in table:
+        if any(token.upper() in name for token in row.match):
+            return row
+    return None
+
+
 @dataclass
 class DetectionConfig:
+    #: At or below this height (AGL, or above a deck / runway seed) an
+    #: aircraft is on the ground; also the depth below a deck or seed past
+    #: which it is not (the band's lower edge, which does not depend on the
+    #: airframe: nothing stands below the surface it rolls on).
     wow_agl_threshold_m: float = 3.0
+    #: Airframes whose reference point stands too high for that threshold
+    #: (:class:`AirframeGroundHeight`). Unlisted airframes use
+    #: ``wow_agl_threshold_m`` exactly as before.
+    on_ground_agl_by_airframe: tuple[AirframeGroundHeight, ...] = ()
+    #: Room above a listed airframe's resting height before it counts as
+    #: airborne: the roll-out runs up to ~0.7 m above the rest height and the
+    #: rest height itself differs ~0.3 m between before take-off and after
+    #: landing (B-1B 3.43-3.46 m / 3.72 m; the cause was not measured). A
+    #: fighter has 0.7-1.4 m under the 3 m threshold.
+    wow_agl_margin_m: float = 1.0
+    #: The resting height of the aircraft this copy was made for
+    #: (:meth:`for_airframe`); ``None`` for an unlisted or unknown airframe.
+    airframe_on_ground_agl_m: float | None = None
     max_touchdown_descent_ms: float = 8.0
     full_stop_dwell_s: float = 15.0
     touch_and_go_max_dwell_s: float = 45.0
@@ -101,7 +154,35 @@ class DetectionConfig:
     #: rolling or taxiing from the high part onto the low part would
     #: otherwise read as "airborne, then on the ground" -- a landing that
     #: never happened. An arrival is always higher than that a minute out.
+    #: The same holds for an airframe whose ceiling :meth:`for_airframe`
+    #: raised: there the room above the resting height is what is short.
     strip_contact_lookback_s: float = 60.0
+
+    @property
+    def wow_ceiling_m(self) -> float:
+        """Highest reading that still counts as on the ground, for this airframe.
+
+        Only ever raised above ``wow_agl_threshold_m``, never lowered, so an
+        airframe that rests under the threshold is judged as it always was.
+        """
+        if self.airframe_on_ground_agl_m is None:
+            return self.wow_agl_threshold_m
+        return max(
+            self.wow_agl_threshold_m, self.airframe_on_ground_agl_m + self.wow_agl_margin_m
+        )
+
+    def for_airframe(self, airframe: str | None) -> DetectionConfig:
+        """This configuration as it applies to one aircraft (ACMI ``Name``).
+
+        Every place that asks the weight-on-wheels question -- the ingest
+        gate, the detector, the rebuild and the rescan -- has to ask it with
+        the same ceiling, or one of them admits a contact another cannot see.
+        """
+        row = ground_height_for(airframe, self.on_ground_agl_by_airframe)
+        height = row.on_ground_agl_m if row is not None else None
+        if height == self.airframe_on_ground_agl_m:
+            return self
+        return replace(self, airframe_on_ground_agl_m=height)
 
 
 @dataclass
@@ -260,7 +341,8 @@ def runway_wow(
 ) -> bool | None:
     """Weight-on-wheels judged against a runway seed: True / False / None.
 
-    On the strip the test is a band, as over a deck: more than
+    On the strip the test is a band, as over a deck: above the airframe's
+    ceiling (:attr:`DetectionConfig.wow_ceiling_m`) it is flying; more than
     ``wow_agl_threshold_m`` below the seed's height means the seed is wrong
     about this spot (a strip that slopes away from it), and wrong in the
     direction that would call a jet still flying "on the ground" -- so the
@@ -272,7 +354,7 @@ def runway_wow(
     height = sample.altitude - surface.elevation_m
     if not surface.on_strip:
         return False if height > config.strip_airborne_m else None
-    if height > config.wow_agl_threshold_m:
+    if height > config.wow_ceiling_m:
         return False
     if height < -config.wow_agl_threshold_m:
         return None
@@ -392,9 +474,11 @@ def is_on_deck(
         # landings" touched down between -3.75 m and +2.78 m altitude, two
         # of them AIM-120s). The band is symmetric around the deck because
         # the same tolerance covers noise in either direction; nothing here
-        # is calibrated beyond that.
-        return -config.wow_agl_threshold_m <= agl <= config.wow_agl_threshold_m
-    return agl <= config.wow_agl_threshold_m
+        # is calibrated beyond that. Only its top moves with the airframe
+        # (a C-130 stands 4.5 m above whatever it is parked on); its bottom
+        # does not, because nothing stands below the surface it rolls on.
+        return -config.wow_agl_threshold_m <= agl <= config.wow_ceiling_m
+    return agl <= config.wow_ceiling_m
 
 
 def _reference_surfaces(
@@ -858,7 +942,14 @@ def analyze_track(
         for surface, strip in zip(surfaces, strips)
     ]
 
-    # Candidate touchdown indices: airborne/on-deck transitions.
+    # Candidate touchdown indices: airborne/on-deck transitions. An airframe
+    # whose ceiling was raised above wow_agl_threshold_m (a KC-135 stands
+    # 3.75 m up on its wheels) is judged the way a runway seed is: its contact
+    # counts only after a real flight, because the 1 m of room above its
+    # resting height does not cover what it reads while taxiing. Measured:
+    # B-1Bs taxiing at ~10 m/s rose 1.2 m over a bump and up to 4 m on a
+    # crowded parking spot, and each drop back read "airborne, then down".
+    raised_ceiling = config.wow_ceiling_m > config.wow_agl_threshold_m
     candidates: list[int] = []
     for i in range(1, len(samples)):
         was = wow[i - 1]
@@ -867,8 +958,12 @@ def analyze_track(
             rate = _descent_rate_before(samples, i)
             if rate is not None and rate > config.max_touchdown_descent_ms:
                 continue  # too hard: crash, not a landing
-            if strips[i] is not None and not _flew_before(samples, heights, i, config):
-                continue  # rolled onto a lower part of a strip the seed has wrong
+            if (strips[i] is not None or raised_ceiling) and not _flew_before(
+                samples, heights, i, config
+            ):
+                # Rolled onto a lower part of a strip the seed has wrong, or a
+                # heavy taxied off a bump its raised ceiling does not cover.
+                continue
             candidates.append(i)
 
     events: list[LandingEvent] = []

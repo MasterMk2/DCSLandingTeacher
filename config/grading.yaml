@@ -68,6 +68,31 @@ approach:
 detection:
   # Weight-on-wheels equivalent: AGL at or below this is "on deck".
   wow_agl_threshold_m: 3.0
+  # Tacview's AGL is the height of the aircraft's reference point, not of
+  # its wheels. Fighters stand 1.5-2.3 m up on the ground, under the 3 m
+  # above; the airframes below stand higher, so 3 m never called them "on
+  # the ground" (and called a parked one "landed" whenever its AGL wobbled
+  # under 3 m). For a listed airframe the ceiling is its resting AGL plus
+  # wow_agl_margin_m. Resting AGL = median AGL below 8 m/s ground speed in
+  # 8 real DCS2ACMI 1.9.5 recordings (docs/grading-references.md §11).
+  # Matched like aoa_bands: case-insensitive substring of the ACMI Name,
+  # first match wins. Only measured airframes are listed; the rest keep 3 m.
+  wow_agl_margin_m: 1.0
+  on_ground_agl_by_airframe:
+    c130j:
+      # "C-130J", not "C-130": the AI C-130 is a different model.
+      match: ["C-130J"]
+      on_ground_agl_m: 4.49
+    kc135_e3:
+      # "KC-135" does not match "KC135MPRS", which was never measured.
+      match: ["KC-135", "E-3A"]
+      on_ground_agl_m: 3.75
+    b1b:
+      match: ["B-1B"]
+      on_ground_agl_m: 3.72
+    tu22m3:
+      match: ["Tu-22M3"]
+      on_ground_agl_m: 3.10
   # Descent rate (m/s) above which a ground contact is treated as a crash,
   # not a landing attempt.
   max_touchdown_descent_ms: 8.0

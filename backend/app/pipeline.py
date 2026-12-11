@@ -625,12 +625,15 @@ class LandingPipeline:
         async with self._session_factory() as session:
             aircraft = await session.get(DcsObject, landing.object_id)
             flight = await session.get(Flight, landing.flight_id)
+            # The airframe the row was stamped with at detection time; the
+            # objects row may since have been handed to another airframe.
+            airframe = landing.airframe or (aircraft.name if aircraft is not None else None)
             found = await redetect(
                 session,
                 landing.object_id,
                 landing.flight_id,
                 touchdown_time,
-                self._config.to_detection_config(),
+                self._config.to_detection_config().for_airframe(airframe),
                 self.deck_altitude_for,
                 runway_surface_for=self.runway_surface_at,
             )
